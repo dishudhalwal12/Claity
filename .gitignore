@@ -1,0 +1,12 @@
+backend/.venv/
+backend/baitlens.db
+backend/tests/test_baitlens.db
+backend/artifacts/bundled_dataset.csv
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.pytest_cache/
+backend/test_baitlens.db
