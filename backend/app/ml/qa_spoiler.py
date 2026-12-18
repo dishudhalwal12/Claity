@@ -5,11 +5,11 @@ transcript chunks become the context. Returns None (caller keeps the TF-IDF
 spoiler) in lite mode, on failure, or below the confidence threshold.
 """
 from __future__ import annotations
-import re, threading
+import os, re, threading
 from .spoiler import split_sentences
 from ..transparency import record_error
 
-MODEL_NAME = "deepset/roberta-base-squad2"
+MODEL_NAME = os.getenv("BAITLENS_QA_MODEL", "deepset/roberta-base-squad2")
 CONFIDENCE_THRESHOLD = 0.15
 _lock = threading.Lock()
 _state: dict = {"tried": False, "ok": False, "tok": None, "model": None, "device": None, "error": None}

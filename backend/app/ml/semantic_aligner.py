@@ -5,12 +5,12 @@ None (caller uses TF-IDF alignment) in lite mode or on any failure.
 Calibration from the OSS audit: cosine ~0.05 (mismatch) -> 0, ~0.80+ (honest) -> ~100.
 """
 from __future__ import annotations
-import threading
+import os, threading
 import numpy as np
 from .spoiler import split_sentences
 from ..transparency import record_error
 
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_NAME = os.getenv("BAITLENS_SBERT_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 _lock = threading.Lock()
 _state: dict = {"tried": False, "ok": False, "model": None, "error": None}
 

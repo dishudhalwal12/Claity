@@ -63,10 +63,10 @@ def test_echoed_neutral_rewrite_becomes_none():
     assert distinct_neutral_rewrite("SHOCKING Secret Doctors Hate", "Doctors question remedy claims") is not None
 
 
-def test_neutral_precedence_dearrow_then_ai_then_regex():
+def test_neutral_precedence_community_then_ai_then_regex():
     from app.ml.explainer import resolve_neutral_rewrite
     h = "You Won't Believe This SHOCKING Secret"
-    assert resolve_neutral_rewrite(h, "Regex rewrite here now", ai_title="AI neutral title", dearrow_title="Community title") == "Community title"
+    assert resolve_neutral_rewrite(h, "Regex rewrite here now", ai_title="AI neutral title", community_title="Community title") == "Community title"
     assert resolve_neutral_rewrite(h, "Regex rewrite here now", ai_title="AI neutral title") == "AI neutral title"
     assert resolve_neutral_rewrite(h, "Regex rewrite here now") == "Regex rewrite here now"
     assert resolve_neutral_rewrite("Council approves metro extension", "Council approves metro extension") is None
@@ -234,7 +234,7 @@ class _FakeResp:
         return self._data
 
 
-def test_dearrow_picks_highest_voted_non_original(monkeypatch):
+def test_community_branding_picks_highest_voted_non_original(monkeypatch):
     from app.services import community_signals as cs
     cs.clear_community_caches()
     payload = {"titles": [
@@ -242,12 +242,12 @@ def test_dearrow_picks_highest_voted_non_original(monkeypatch):
         {"title": ">A BETTER community title", "votes": 7, "original": False},
         {"title": "Runner up title", "votes": 3, "original": False}]}
     monkeypatch.setattr(cs.httpx, "get", lambda url, params=None, timeout=None: _FakeResp(payload))
-    out = cs.fetch_dearrow("dQw4w9WgXcQ", "Original Title Here")
+    out = cs.fetch_community_branding("dQw4w9WgXcQ", "Original Title Here")
     assert out["community_title"] == "A BETTER community title" and out["votes"] == 7
     assert 0 <= out["title_drift_score"] <= 100
 
 
-def test_sponsorblock_k_anonymity_and_filter(monkeypatch):
+def test_timeline_segments_k_anonymity_and_filter(monkeypatch):
     from app.services import community_signals as cs
     cs.clear_community_caches()
     seen = {}
@@ -259,7 +259,7 @@ def test_sponsorblock_k_anonymity_and_filter(monkeypatch):
             {"videoID": "dQw4w9WgXcQ", "category": "poi_highlight", "segment": [42, 42], "actionType": "poi"},
         ])
     monkeypatch.setattr(cs.httpx, "get", fake_get)
-    out = cs.fetch_sponsorblock("dQw4w9WgXcQ", duration_sec=100.0)
+    out = cs.fetch_timeline_segments("dQw4w9WgXcQ", duration_sec=100.0)
     prefix = hashlib.sha256(b"dQw4w9WgXcQ").hexdigest()[:4]
     assert seen["url"].endswith("/" + prefix)
     assert len(out["segments"]) == 2
@@ -290,10 +290,10 @@ def test_community_signals_never_raise_on_timeout(monkeypatch):
         raise RuntimeError("timeout")
     monkeypatch.setattr(cs.httpx, "get", boom)
     monkeypatch.setenv("BAITLENS_COMMUNITY_SIGNALS", "true")
-    assert cs.fetch_dearrow("dQw4w9WgXcQ", "t") is None
-    assert cs.fetch_sponsorblock("dQw4w9WgXcQ") is None
+    assert cs.fetch_community_branding("dQw4w9WgXcQ", "t") is None
+    assert cs.fetch_timeline_segments("dQw4w9WgXcQ") is None
     out = cs.gather_community_signals("dQw4w9WgXcQ", "t", "https://www.youtube.com/channel/UCx", "ch")
-    assert out == {"dearrow": None, "sponsorblock": None, "channel_track_record": None}
+    assert out == {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
 
 
 # ---------- Part 1+2 integration: youtube scan shape ----------
@@ -312,7 +312,7 @@ def test_youtube_scan_verdict_matches_multimodal(monkeypatch):
     monkeypatch.setattr(routes, "fetch_transcript_cached", lambda vid: (
         "The council met on Tuesday. Officials approved the budget in a 12 to 3 vote after debate.", "ok"))
     monkeypatch.setattr(routes, "peek_transcript_segments", lambda vid: None)
-    monkeypatch.setattr(routes, "gather_community_signals", lambda *a, **k: {"dearrow": None, "sponsorblock": None, "channel_track_record": None})
+    monkeypatch.setattr(routes, "gather_community_signals", lambda *a, **k: {"community_branding": None, "timeline_segments": None, "channel_track_record": None})
     with TestClient(app) as c:
         r = c.post("/api/scan/youtube", json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"})
     assert r.status_code == 200, r.text

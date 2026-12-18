@@ -6,11 +6,11 @@ logged LOUDLY ([BAITLENS ERROR]) and recorded via transparency.record_error;
 callers (predictor) raise instead of silently degrading to classical models.
 """
 from __future__ import annotations
-import threading
+import os, threading
 from ..transparency import record_error
 
 ROBERTA_MODEL_KEY = "roberta_transformer"
-MODEL_NAME = "ENTUM-AI/roberta-clickbait-classifier"
+MODEL_NAME = os.getenv("BAITLENS_ROBERTA_MODEL", "ENTUM-AI/roberta-clickbait-classifier")
 
 _lock = threading.Lock()
 _state: dict = {"tried": False, "ok": False, "tok": None, "model": None, "device": None, "clickbait_index": 1, "error": None}

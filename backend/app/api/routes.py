@@ -182,7 +182,7 @@ def _honesty_10(risk: float) -> int:
 
 
 def build_delivery_card(result: dict) -> dict:
-    """YTBait-style Promise/Delivery card. ALWAYS populated (offline local ML or
+    """Delivery Assessment (Promise/Delivery) card. ALWAYS populated (offline local ML or
     AI audit); slop is an independent axis and never moves the clickbait score.
     Packaging-only (no transcript/description): honest Nones, never faked scores."""
     if result.get("evidence_status") == "packaging_only":
@@ -252,7 +252,7 @@ def _sentence_case_clean(title: str) -> str | None:
     t = re.sub(r"([!?])\1{1,}", r"\1", t0).strip()
     # collapse mixed runs like "?!?!" leftovers
     t = re.sub(r"[!?]{2,}", "!", t)
-    # Strip pictographic emojis + trailing bait ellipsis hooks (DeArrow parity)
+    # Strip pictographic emojis + trailing bait ellipsis hooks (community parity)
     t = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\uFE0F]", "", t)
     t = re.sub(r"[\s.]*\u2026\s*$", "", t)
     t = re.sub(r"(\.\s*){2,}$", "", t).strip()
@@ -280,7 +280,7 @@ def _apply_multimodal(result: dict, pred_r: dict, visual: dict, al: dict, title:
                       transcript_text: str = "") -> dict:
     """Phase 4 finalizer: NLI boost -> multimodal verdict/explanation ->
     payoff -> slop -> viewer action -> neutral-rewrite precedence."""
-    signals = signals or {"dearrow": None, "sponsorblock": None, "channel_track_record": None}
+    signals = signals or {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
     # Packaging-only evidence: no transcript/description => alignment is None
     # (honest), NEVER coerced to 0/100. Verdict becomes "Unverified".
     _alignment_raw = al.get("alignment_score")
@@ -334,8 +334,8 @@ def _apply_multimodal(result: dict, pred_r: dict, visual: dict, al: dict, title:
     # (never a Whisper-truncated clip — that produced "Payoff at 99%").
     if duration_sec is None and segments and result.get("transcript_status") in {"ok", "captions_translated", "browser_captions"}:
         duration_sec = max((float(s.get("end_sec", 0) or 0) for s in segments if isinstance(s, dict)), default=None) or None
-    if duration_sec is None and signals.get("sponsorblock"):
-        ends = [float(s.get("end") or 0) for s in signals["sponsorblock"].get("segments") or []]
+    if duration_sec is None and signals.get("timeline_segments"):
+        ends = [float(s.get("end") or 0) for s in signals["timeline_segments"].get("segments") or []]
         duration_sec = max(ends) if ends else None
     payoff_sec = _payoff_sec(al) if (segments or al.get("top_chunks")) else None
     result["payoff_timestamp_sec"] = payoff_sec
@@ -358,14 +358,14 @@ def _apply_multimodal(result: dict, pred_r: dict, visual: dict, al: dict, title:
     if not has_evidence:
         result["viewer_action"] = "Unverified — Transcribe Audio"
     result["nli"] = nli
-    result["dearrow"] = signals.get("dearrow")
-    result["sponsorblock"] = signals.get("sponsorblock")
+    result["community_branding"] = signals.get("community_branding")
+    result["timeline_segments"] = signals.get("timeline_segments")
     result["channel_track_record"] = signals.get("channel_track_record")
     audit = result.get("ai_audit") or {}
     result["neutral_rewrite"] = resolve_neutral_rewrite(
         title, result.get("neutral_rewrite"),
         ai_title=(audit.get("neutral_title") if isinstance(audit, dict) else None),
-        dearrow_title=((signals.get("dearrow") or {}).get("community_title") if signals.get("dearrow") else None))
+        community_title=((signals.get("community_branding") or {}).get("community_title") if signals.get("community_branding") else None))
     result["delivery_card"] = build_delivery_card(result)
     # Transparency finalize: collector snapshot (deduped) + llm_error default.
     _errs: list[dict] = []
@@ -461,7 +461,7 @@ def scan_youtube(req: YouTubeRequest, db: Session = Depends(get_session), _rl: N
     _caption_end = max((float(s.get("end_sec", 0) or 0) for s in segments if isinstance(s, dict)), default=None) or None
     duration_sec = req.video_duration_sec or (_caption_end if transcript_status in {"ok", "captions_translated", "browser_captions"} else None)
     # Community signals run concurrently with OCR below (own 2.5s-bounded pool).
-    signals = {"dearrow": None, "sponsorblock": None, "channel_track_record": None}
+    signals = {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
     from concurrent.futures import ThreadPoolExecutor as _TPEx2
     _signals_ex = _TPEx2(max_workers=1) if vid else None
     _f_signals = _signals_ex.submit(run_with_errors, gather_community_signals, vid or "", title, author_url, author, duration_sec) if _signals_ex else None
@@ -504,10 +504,10 @@ def scan_youtube(req: YouTubeRequest, db: Session = Depends(get_session), _rl: N
             signals = _f_signals.result(timeout=10)
         except Exception as e:
             record_error("community_signals", f"signal gather failed: {type(e).__name__}: {e}")
-            signals = {"dearrow": None, "sponsorblock": None, "channel_track_record": None}
+            signals = {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
         _signals_ex.shutdown(wait=False)
     result = _apply_multimodal(result, pred_r, visual, al, title, vid or "", segments or None, duration_sec, signals, transcript_text)
-    saved = _save(db, result, title, req.url or author, "youtube", {"multimodal":result["multimodal"],"visual":visual,"thumbnail_source":thumbnail_source,"transcript_status":transcript_status,"transcript_char_count":len(transcript_text),"payoff_timestamp_sec":result.get("payoff_timestamp_sec"),"slop":result.get("slop"),"viewer_action":result.get("viewer_action"),"dearrow":result.get("dearrow"),"channel_track_record":result.get("channel_track_record")})
+    saved = _save(db, result, title, req.url or author, "youtube", {"multimodal":result["multimodal"],"visual":visual,"thumbnail_source":thumbnail_source,"transcript_status":transcript_status,"transcript_char_count":len(transcript_text),"payoff_timestamp_sec":result.get("payoff_timestamp_sec"),"slop":result.get("slop"),"viewer_action":result.get("viewer_action"),"community_branding":result.get("community_branding"),"channel_track_record":result.get("channel_track_record")})
     _scan_cache_put(_cache_key, saved)
     return saved
 

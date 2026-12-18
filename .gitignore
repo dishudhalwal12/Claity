@@ -27,3 +27,8 @@ local.properties
 *.iml
 coverage/
 htmlcov/
+AGENTS.md
+agents.md
+CONTEXT.md
+context.md
+contacts.md

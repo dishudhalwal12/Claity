@@ -5,9 +5,9 @@ export interface AiAudit { reasoning: string; contradictions: string[]; polished
 export interface SlopBreakdown { slop_padding_score: number; filler_density: number; repetition_ratio: number; payoff_delay_score: number; label: string; }
 export interface NliResult { entailment: number; neutral: number; contradiction: number; verdict_label: string; status?: string; error?: string; }
 export interface ThumbnailOcr { texts: string[]; thumbnail_text: string; thumbnail_text_bait_score: number | null; thumbnail_transcript_alignment: number | null; status?: string; error?: string; }
-export interface DearrowInfo { community_title: string; votes: number; title_drift_score: number; }
-export interface SponsorBlockSegment { category: string; start: number; end: number; action_type: string; }
-export interface SponsorBlockInfo { segments: SponsorBlockSegment[]; non_content_seconds: number; non_content_pct: number | null; highlight_sec: number | null; highlight_url: string | null; }
+export interface CommunityBrandingInfo { community_title: string; votes: number; title_drift_score: number; }
+export interface TimelineSegment { category: string; start: number; end: number; action_type: string; }
+export interface TimelineSegmentsInfo { segments: TimelineSegment[]; non_content_seconds: number; non_content_pct: number | null; highlight_sec: number | null; highlight_url: string | null; }
 export interface ChannelTrackRecord { channel_name: string; sample_size: number; clickbait_count: number; avg_risk_score: number; recent_titles: { title: string; risk_score: number; verdict: string }[]; }
 export interface DeliveryCard { honesty_score_10: number | null; promise: string; delivery: string; gap_score: number | null; padding_score: number; ai_slop_score_10: number | null; ai_slop_label: string; verdict_short: string; source: string; }
 export interface Citation { timestamp_sec: number; label: string; excerpt: string; }
@@ -34,7 +34,7 @@ export interface ScanResult {
   payoff_timestamp_sec?: number | null; payoff_url?: string | null; payoff_ratio?: number | null;
   viewer_action?: string; slop?: SlopBreakdown | null; nli?: NliResult | null;
   thumbnail_ocr?: ThumbnailOcr | null;
-  dearrow?: DearrowInfo | null; sponsorblock?: SponsorBlockInfo | null;
+  community_branding?: CommunityBrandingInfo | null; timeline_segments?: TimelineSegmentsInfo | null;
   channel_track_record?: ChannelTrackRecord | null;
   delivery_card?: DeliveryCard | null;
   errors?: ScanError[]; llm_error?: string | null; evidence_status?: string;

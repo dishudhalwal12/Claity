@@ -119,20 +119,20 @@ function ViewerActionChip({ r }: { r: ScanResult }) {
   return <span className={`chip ${cls}`} aria-label="Viewer action">{label}</span>;
 }
 
-function SponsorBlockStrip({ r }: { r: ScanResult }) {
-  const sb = r.sponsorblock;
+function TimelineSegmentsStrip({ r }: { r: ScanResult }) {
+  const sb = r.timeline_segments;
   if (!sb || !sb.segments?.length) return null;
   const denom = Math.max(...sb.segments.map((s) => s.end), 1);
   const colorFor = (cat: string) => cat === "sponsor" || cat === "filler" ? "rgba(239,68,68,0.65)" : cat === "poi_highlight" ? "#34D399" : "rgba(255,255,255,0.28)";
   return (
     <div className="mt-4">
-      <div className="relative h-1.5 overflow-hidden rounded-full bg-white/[0.07]" role="img" aria-label="SponsorBlock timeline">
+      <div className="relative h-1.5 overflow-hidden rounded-full bg-white/[0.07]" role="img" aria-label="Timeline segments">
         {sb.segments.map((s, i) => (
           <span key={i} title={`${s.category} ${formatMmSs(s.start)}–${formatMmSs(s.end)}`} className="absolute top-0 h-full" style={{ left: `${(s.start / denom) * 100}%`, width: `${Math.max(0.6, ((s.end - s.start) / denom) * 100)}%`, background: colorFor(s.category) }} />
         ))}
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-white/45">
-        <span>SponsorBlock: {sb.non_content_seconds.toFixed(0)}s non-content{sb.non_content_pct != null ? ` (${sb.non_content_pct}%)` : ""}</span>
+        <span>Timeline segments: {sb.non_content_seconds.toFixed(0)}s non-content{sb.non_content_pct != null ? ` (${sb.non_content_pct}%)` : ""}</span>
         {sb.highlight_url && sb.highlight_sec != null && (
           <a href={sb.highlight_url} target="_blank" rel="noreferrer" className="chip hover:bg-white/10">Skip to Highlight ({formatMmSs(sb.highlight_sec)})</a>
         )}
@@ -210,11 +210,11 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
         </div>
       )}
       <div className="mt-3"><AiAuditPanel audit={r.ai_audit} contradictionsOnly /></div>
-      {r.dearrow?.community_title && (
+      {r.community_branding?.community_title && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-white/60">
-          <span className="chip border-white/20 bg-white/[0.07] text-[#E4E4E7]">DeArrow Community Title</span>
-          <span className="text-white/85">{r.dearrow.community_title}</span>
-          <span className="text-[11px] text-white/40">({r.dearrow.votes} votes · drift {r.dearrow.title_drift_score}%)</span>
+          <span className="chip border-white/20 bg-white/[0.07] text-[#E4E4E7]">Community Title</span>
+          <span className="text-white/85">{r.community_branding.community_title}</span>
+          <span className="text-[11px] text-white/40">({r.community_branding.votes} votes · drift {r.community_branding.title_drift_score}%)</span>
         </p>
       )}
       {neutral && _normKey(neutral) !== _normKey(r.headline) && (
@@ -242,7 +242,7 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
           {r.slop && <SlimBar label="Fluff / AI Slop" val={r.slop.slop_padding_score} color="#E4E4E7" />}
         </div>
       )}
-      <SponsorBlockStrip r={r} />
+      <TimelineSegmentsStrip r={r} />
       <p className="mt-4 text-[12px] leading-relaxed text-white/45">{metaBits.join(" · ")}</p>
     </section>
   );

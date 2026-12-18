@@ -1,10 +1,10 @@
-/* BaitLens anti-clickbait replacer — true DeArrow two-stage pattern:
+/* BaitLens anti-clickbait replacer — two-stage community pattern:
  * Stage A: live 2026 YouTube DOM discovery (modern lockup + legacy cards,
  *          tightest-container dedup so parents/children aren't double-counted).
- * Stage B: thumbnails — DeArrow community frame first; otherwise (explicit,
+ * Stage B: thumbnails — community frame first; otherwise (explicit,
  *          configurable) YouTube's own unedited seeded frame hq1|hq2|hq3.jpg.
  *          Every swap is load-gated, originals hide via opacity:0 only.
- * Stage C: titles — DeArrow community > backend clean_title > DeArrow-style
+ * Stage C: titles — community title > backend clean_title > default formatter
  *          default formatter (emoji strip, punctuation collapse, ALL-CAPS
  *          normalization preserving acronyms, Title Case).
  * Stage D: 22px top-left verdict badge on every modified card; click toggles
@@ -141,7 +141,7 @@
     return { url: `https://i.ytimg.com/vi/${videoId}/hq${n}.jpg`, label: `youtube_frame_hq${n}` };
   }
 
-  function formatTitleDeArrow(title) {
+  function formatTitleDefault(title) {
     let t = String(title || "").replace(/\s+/g, " ").trim();
     if (!t) return t;
     // Strip pictographic emojis/symbols.
@@ -207,10 +207,10 @@
     if (titleEl && origTitle !== null) titleEl.dataset.blOrigTitle = origTitle;
     let cleanTitle = null;
     let titleSource = null;
-    if (branding && branding.title) { cleanTitle = branding.title; titleSource = "DeArrow"; }
+    if (branding && branding.title) { cleanTitle = branding.title; titleSource = "Community"; }
     else if (feedItem && feedItem.clean_title) { cleanTitle = feedItem.clean_title; titleSource = "BaitLens"; }
     else if (origTitle && settings.formatNonSubmittedTitles) {
-      const formatted = formatTitleDeArrow(origTitle);
+      const formatted = formatTitleDefault(origTitle);
       if (formatted && formatted !== origTitle) { cleanTitle = formatted; titleSource = "Clean Frame"; }
     }
     let titleReplaced = false;
@@ -219,7 +219,7 @@
       titleEl.title = cleanTitle;
       titleReplaced = true;
     } else if (titleEl && origTitle && !cleanTitle) {
-      console.warn(`[BaitLens] card ${videoId} title not replaced: no DeArrow title, no backend clean_title, formatter ${settings.formatNonSubmittedTitles ? "produced no change" : "disabled"} (original kept)`);
+      console.warn(`[BaitLens] card ${videoId} title not replaced: no community title, no backend clean_title, formatter ${settings.formatNonSubmittedTitles ? "produced no change" : "disabled"} (original kept)`);
     }
 
     // ---- Thumbnail (Stage B) ----
@@ -290,8 +290,8 @@
         origImg.style.opacity = "0";
         st.cleanImg = cleanImg;
         st.thumbReplaced = true;
-        st.sourceLabel = label === "dearrow_community" ? "DeArrow" : "Clean Frame";
-        const via = label === "dearrow_community" ? "dearrow" : (label.replace("youtube_frame_", "") || "hq2");
+        st.sourceLabel = label === "community_frame" ? "Community" : "Clean Frame";
+        const via = label === "community_frame" ? "community" : (label.replace("youtube_frame_", "") || "hq2");
         console.log(`[BaitLens] thumb_applied ${videoId} src=${via} w=${cleanImg.naturalWidth}`);
         updateToggleMeta(st, feedItem);
       };
@@ -301,7 +301,7 @@
         origImg.classList.remove("bl-orig-hidden");
         cleanImg.remove();
       };
-      const dearrowTime = branding && branding.thumbnailTimestamp !== undefined && branding.thumbnailTimestamp !== null
+      const communityTime = branding && branding.thumbnailTimestamp !== undefined && branding.thumbnailTimestamp !== null
         ? branding.thumbnailTimestamp
         : (branding && typeof branding.randomTime === "number" ? branding.randomTime : null);
       const useSeededFrame = () => {
@@ -316,15 +316,15 @@
         cleanImg.src = frame.url;
       };
       const skipThumb = (reason) => console.warn(`[BaitLens] thumb_skipped ${videoId} reason=${reason} (original kept)`);
-      if (dearrowTime !== null) {
-        cleanImg.dataset.blSource = "dearrow_community";
+      if (communityTime !== null) {
+        cleanImg.dataset.blSource = "community_frame";
         if (thumbBox && !thumbBox.contains(cleanImg)) thumbBox.appendChild(cleanImg);
-        send({ type: "FETCH_DEARROW_THUMBNAIL", videoId, time: dearrowTime }).then((resp) => {
+        send({ type: "FETCH_CLEAN_THUMBNAIL", videoId, time: communityTime }).then((resp) => {
           const data = resp && resp.data;
           if (resp && resp.ok && data && data.ok && data.dataUrl) {
             cleanImg.src = data.dataUrl;
           } else {
-            console.warn(`[BaitLens] DeArrow thumbnail unavailable for ${videoId}: ${((data && data.error) || (resp && resp.error) || "request failed")} — trying seeded YouTube frame`);
+            console.warn(`[BaitLens] Clean thumbnail unavailable for ${videoId}: ${((data && data.error) || (resp && resp.error) || "request failed")} — trying seeded YouTube frame`);
             useSeededFrame();
           }
         });
@@ -404,7 +404,7 @@
         else console.error("[BaitLens]", "SCAN_FEED_BATCH failed:", (resp && resp.error) || "no response");
       }
       await Promise.all(batch.map(async ([videoId, info]) => {
-        const bResp = await send({ type: "FETCH_DEARROW_BRANDING", videoId });
+        const bResp = await send({ type: "FETCH_COMMUNITY_BRANDING", videoId });
         const branding = bResp && bResp.ok ? bResp.data : null;
         info.elements.forEach((card) => {
           if (document.contains(card) && cardVideoId(card) === videoId) {
@@ -451,17 +451,17 @@
       watchState.el = el;
       watchState.origTitle = el.textContent;
       const orig = el.textContent;
-      send({ type: "FETCH_DEARROW_BRANDING", videoId }).then((resp) => {
+      send({ type: "FETCH_COMMUNITY_BRANDING", videoId }).then((resp) => {
         if (!settings.antiClickbaitEnabled || watchState.videoId !== videoId) return;
         const branding = resp && resp.ok ? resp.data : null;
         let clean = branding && branding.title;
-        if (!clean && settings.formatNonSubmittedTitles) clean = formatTitleDeArrow(orig || "");
+        if (!clean && settings.formatNonSubmittedTitles) clean = formatTitleDefault(orig || "");
         if (clean && clean !== orig) {
           el.textContent = clean;
           el.title = clean;
-          console.log(`[BaitLens] watch title ${videoId}: ${branding && branding.title ? "dearrow_community" : "formatter"}`);
+          console.log(`[BaitLens] watch title ${videoId}: ${branding && branding.title ? "community_frame" : "formatter"}`);
         } else if (orig) {
-          console.warn(`[BaitLens] watch title for ${videoId} not replaced: no DeArrow title and formatter made no change (original kept)`);
+          console.warn(`[BaitLens] watch title for ${videoId} not replaced: no community title and formatter made no change (original kept)`);
         }
       });
     }

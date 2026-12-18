@@ -12,6 +12,8 @@ The core runs locally. The trained title model, the thumbnail heuristics, transc
 
 That installs dependencies, trains the bundled demo model if the artifact is missing, then starts the API on http://localhost:8000 and the web app on http://localhost:5173. The `Makefile` splits the same steps into `setup`, `train`, `backend`, `frontend` and `start` targets.
 
+For a one-click start, double-click `Start BaitLens.command` on macOS or run `./setup_and_run.sh` in a terminal. It installs dependencies only when the requirement files change, loads the full profile models once, and starts the backend on 8019 and the frontend on 5173. It refuses to start over a port owned by another app instead of killing anything. `run_demo.sh` is an older LAN launcher kept for reference, and `start.sh` remains the plain starter for hosted or lite setups.
+
 One port note for this workspace: the backend runs on **8019** here because another local service owns 8000, and the Chrome extension defaults to 8019 for the same reason. `start.sh` and the `Makefile` still use 8000. If you see `Backend 404` from the extension, another app is probably on the port in its settings. Set the popup Backend API URL to `http://localhost:8019`, or start uvicorn with `--port 8000` and use 8000 consistently. Interactive API docs are at `/docs`; health is at `/api/health`.
 
 ## Repository layout
@@ -57,7 +59,7 @@ Load it unpacked from this exact folder:
 
 Open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and select that folder. Pin BaitLens if you want the toolbar button.
 
-On YouTube pages the extension replaces clickbait titles and thumbnails with cleaner ones. Community titles and frames from DeArrow come first. Otherwise the backend scores the visible titles in one batch, and unsubmitted videos get YouTube’s own mid video frame plus a formatted title (emojis removed, shouting capitalisation normalised, acronyms such as NASA and RBI left alone). Every changed card carries a small badge coloured by verdict. Hovering shows the risk percentage and where the clean version came from. Clicking the badge flips that card back to the original without opening the video. Shorts thumbnails stay untouched.
+On YouTube pages the extension replaces clickbait titles and thumbnails with cleaner ones. Community titles and frames come first. Otherwise the backend scores the visible titles in one batch, and unsubmitted videos get YouTube’s own mid video frame plus a formatted title (emojis removed, shouting capitalisation normalised, acronyms such as NASA and RBI left alone). Every changed card carries a small badge coloured by verdict. Hovering shows the risk percentage and where the clean version came from. Clicking the badge flips that card back to the original without opening the video. Shorts thumbnails stay untouched.
 
 On watch pages a round sticker sits inside the player frame, so it stays visible in fullscreen. It opens a drawer with two tabs. Verdict shows risk, honesty, slop, the promise against delivery, the spoiler with a seek button, and bars for title bait, thumbnail hype and mismatch. Ask Video chats over the transcript with timestamp citations you can click to seek. Typing in the drawer cannot trigger YouTube playback shortcuts, and Escape closes the drawer instead of leaving fullscreen. Captions for both tabs come from the open tab through a small page bridge, falling back to the server loader when the tab has none.
 
@@ -86,6 +88,23 @@ The repo ships a small demo corpus (2,400 headlines, half bait and half genuine,
 | HistGradientBoosting | 0.9375 | 0.9487 | 0.9250 | 0.9345 | 0.9943 |
 
 `CONTEXT.md` has the full 37,870 row results for the production bundle, including the transformer numbers. Every model clears the quality gate used in training (F1 at or above 0.88, ROC-AUC at or above 0.93). Live numbers are at `GET /api/models/benchmarks` and on the Benchmarks page.
+
+## Models and attributions
+
+The classical ensemble in `backend/artifacts/model_bundle.joblib` (Logistic Regression, Linear SVM, Random Forest and HistGradientBoosting, trained by `backend/scripts/train_real_dataset.py`) was trained for BaitLens. The deep models below are third party pretrained weights used as foundations. Their IDs are accurate as shipped, and each one can be swapped for fine tuned weights through an environment variable.
+
+| Model or dataset | Exact source ID | Role in BaitLens | Local or external |
+|---|---|---|---|
+| BaitLens Classical Ensemble | `model_bundle.joblib`, trained in this repo | Title risk scoring | Local |
+| RoBERTa title classifier | `ENTUM-AI/roberta-clickbait-classifier` | Full profile title model | External weights, cached locally |
+| Embedding model | `sentence-transformers/all-MiniLM-L6-v2` | Transcript alignment and retrieval | External weights, cached locally |
+| Extractive QA | `deepset/roberta-base-squad2` | Spoiler and question answering spans | External weights, cached locally |
+| NLI cross encoder | `cross-encoder/nli-deberta-v3-xsmall` | Title against transcript contradiction check | External weights, cached locally |
+| Whisper base (int8) | `openai/whisper-base` weights via faster-whisper | Audio transcription when no captions are usable | External download, local inference |
+| RapidOCR | `rapidocr-onnxruntime` engine | Text inside thumbnails | External package, local inference |
+| Training data | `christinacdl/clickbait_detection_dataset` (37,870 rows) | Training and evaluation | External dataset |
+
+Swap any of the four Hugging Face models with `BAITLENS_ROBERTA_MODEL`, `BAITLENS_SBERT_MODEL`, `BAITLENS_QA_MODEL` or `BAITLENS_NLI_MODEL` in `backend/.env`. Defaults stay as listed above, so a fresh checkout downloads the same weights without extra configuration.
 
 ## Tests
 

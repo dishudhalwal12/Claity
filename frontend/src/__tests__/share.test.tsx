@@ -38,7 +38,7 @@ describe("extractYouTubeUrl", () => {
     expect(extractYouTubeUrl("check this https://www.youtube.com/watch?v=dQw4w9WgXcQ now")).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(extractYouTubeUrl("youtu.be/dQw4w9WgXcQ")).toBe("https://youtu.be/dQw4w9WgXcQ");
     expect(extractYouTubeUrl("https://youtube.com/shorts/abc123XYZ9?feature=share")).toContain("youtube.com/shorts/abc123XYZ9");
-    expect(extractYouTubeUrl("no link here, just vibes")).toBeNull();
+    expect(extractYouTubeUrl("no link here, just chatter")).toBeNull();
     expect(extractYouTubeUrl(null)).toBeNull();
     expect(extractYouTubeUrl("")).toBeNull();
   });

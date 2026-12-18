@@ -409,7 +409,7 @@
     askBody = el("div", "bl-drawer-body");
     askBody.hidden = activeTab !== "ask";
     const chips = el("div", "bl-chips");
-    ["Is this clickbait?", "Spoil the main answer", "Key points & timestamps", "Any hype or contradictions?"].forEach((q) => {
+    ["Is this misleading?", "Spoil the main answer", "Key points & timestamps", "Any hype or contradictions?"].forEach((q) => {
       const chip = el("button", "bl-qchip", q);
       chip.type = "button";
       chip.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); void submitQuestion(q); });

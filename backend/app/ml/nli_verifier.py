@@ -7,10 +7,10 @@ is (chunk, title). Label indices are resolved dynamically from
 model.config.id2label — never hardcoded. Returns None in lite/on error.
 """
 from __future__ import annotations
-import threading
+import os, threading
 from ..transparency import record_error
 
-MODEL_NAME = "cross-encoder/nli-deberta-v3-xsmall"
+MODEL_NAME = os.getenv("BAITLENS_NLI_MODEL", "cross-encoder/nli-deberta-v3-xsmall")
 _lock = threading.Lock()
 _state: dict = {"tried": False, "ok": False, "model": None, "labels": None, "error": None}
 

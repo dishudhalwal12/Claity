@@ -62,10 +62,10 @@ def distinct_neutral_rewrite(headline: str, candidate: str | None) -> str | None
 
 
 def resolve_neutral_rewrite(headline: str, regex_candidate: str | None,
-                            ai_title: str | None = None, dearrow_title: str | None = None) -> str | None:
-    """Precedence: DeArrow community title > AI neutral title > regex rewrite,
+                            ai_title: str | None = None, community_title: str | None = None) -> str | None:
+    """Precedence: community title > AI neutral title > regex rewrite,
     each only when distinct from the original headline."""
-    for cand in (dearrow_title, ai_title, regex_candidate):
+    for cand in (community_title, ai_title, regex_candidate):
         out = distinct_neutral_rewrite(headline, cand)
         if out:
             return out

@@ -1,11 +1,14 @@
 /* BaitLens background service worker — single network gateway for content
  * scripts and the popup. Eliminates page CSP/CORS issues, dedupes in-flight
- * requests, and caches DeArrow + backend responses (LRU, 2000 entries, 30 min).
+ * requests, and caches community branding + backend responses (LRU, 2000 entries, 30 min).
  * Per-request user LLM keys are read from chrome.storage.local at call time,
  * attached to request bodies only, and never logged or cached in replies. */
 "use strict";
 
 const DEFAULT_API_URL = "http://localhost:8019";
+// Public lookup APIs (factual endpoints only).
+const COMMUNITY_BRANDING_API_URL = "https://sponsor.ajay.app/api/branding";
+const COMMUNITY_THUMB_API_URL = "https://dearrow-thumb.ajay.app/api/v1/getThumbnail";
 const DEFAULT_WEB_URL = "http://localhost:5173";
 const CACHE_MAX = 2000;
 const CACHE_TTL_MS = 30 * 60 * 1000;
@@ -18,7 +21,7 @@ async function getSettings() {
   // One storage read, then self-healing settingsVersion:2 migration inline:
   // upgrade :8000 -> :8019 and reset stale false toggles from earlier builds.
   // (No in-memory once-flag: an install-time run on empty storage must not
-  // permanently skip fixing values written by older builds later.)
+  // permanently skip fixing values stored by older builds later.)
   const s = await chrome.storage.local.get({
     apiUrl: DEFAULT_API_URL, webUrl: DEFAULT_WEB_URL, llmConfig: null,
     settingsVersion: 0,
@@ -130,19 +133,19 @@ function bestBrandingSummary(videoId, entry) {
   };
 }
 
-async function fetchDeArrowBranding(videoId) {
+async function fetchCommunityBranding(videoId) {
   return dedupe(`branding:${videoId}`, async () => {
     const prefix = (await sha256Hex(videoId)).slice(0, 4);
-    const url = `https://sponsor.ajay.app/api/branding/${prefix}?fetchAll=true`;
+    const url = `${COMMUNITY_BRANDING_API_URL}/${prefix}?fetchAll=true`;
     let resp;
     try {
       resp = await fetchTimeout(url, {}, 5000);
     } catch (e) {
-      console.warn(`[BaitLens] DeArrow branding unavailable for ${videoId}: ${e && e.message ? e.message : e}`);
+      console.warn(`[BaitLens] Community branding unavailable for ${videoId}: ${e && e.message ? e.message : e}`);
       return null;
     }
     if (!resp.ok) {
-      console.warn(`[BaitLens] DeArrow branding unavailable for ${videoId}: HTTP ${resp.status}`);
+      console.warn(`[BaitLens] Community branding unavailable for ${videoId}: HTTP ${resp.status}`);
       return null;
     }
     const data = await resp.json();
@@ -156,10 +159,10 @@ async function fetchDeArrowBranding(videoId) {
   });
 }
 
-async function fetchDeArrowThumbnail(videoId, time) {
+async function fetchCleanThumbnail(videoId, time) {
   const key = `thumb:${videoId}:${time === undefined || time === null ? "" : time}`;
   return dedupe(key, async () => {
-    let url = `https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=${encodeURIComponent(videoId)}`;
+    let url = `${COMMUNITY_THUMB_API_URL}?videoID=${encodeURIComponent(videoId)}`;
     if (time !== undefined && time !== null && time !== "") url += `&time=${encodeURIComponent(time)}`;
     try {
       const resp = await fetchTimeout(url, { credentials: "omit" }, 6000);
@@ -169,8 +172,8 @@ async function fetchDeArrowThumbnail(videoId, time) {
     } catch (e) {
       // NO silent hq2.jpg fake replacement: report loudly, caller keeps original.
       const reason = e && e.message ? e.message : String(e);
-      console.warn(`[BaitLens] DeArrow thumbnail unavailable for ${videoId}: ${reason}`);
-      return { ok: false, error: `[BaitLens] DeArrow thumbnail unavailable for ${videoId}: ${reason}` };
+      console.warn(`[BaitLens] Clean thumbnail unavailable for ${videoId}: ${reason}`);
+      return { ok: false, error: `[BaitLens] Clean thumbnail unavailable for ${videoId}: ${reason}` };
     }
   });
 }
@@ -222,10 +225,10 @@ async function postJson(path, body, timeoutMs) {
 async function handleMessage(msg) {
   const type = msg && msg.type;
   switch (type) {
-    case "FETCH_DEARROW_BRANDING":
-      return await fetchDeArrowBranding(String(msg.videoId || ""));
-    case "FETCH_DEARROW_THUMBNAIL":
-      return await fetchDeArrowThumbnail(String(msg.videoId || ""), msg.time);
+    case "FETCH_COMMUNITY_BRANDING":
+      return await fetchCommunityBranding(String(msg.videoId || ""));
+    case "FETCH_CLEAN_THUMBNAIL":
+      return await fetchCleanThumbnail(String(msg.videoId || ""), msg.time);
     case "SCAN_FEED_BATCH": {
       const items = Array.isArray(msg.items) ? msg.items.slice(0, 25) : [];
       const key = `feed:${JSON.stringify(items)}`;

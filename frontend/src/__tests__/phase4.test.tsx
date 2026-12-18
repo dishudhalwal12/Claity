@@ -29,7 +29,7 @@ function makeResult(over: Partial<ScanResult> = {}): ScanResult {
     ai_audit: { reasoning: "Title overpromises.", contradictions: ["Secret never revealed"], polished_spoiler: "It was about bees.", neutral_title: "Bee documentary" },
     payoff_timestamp_sec: 75, payoff_url: "https://youtu.be/dQw4w9WgXcQ?t=75", payoff_ratio: 0.5,
     viewer_action: "Skim — Jump to MM:SS",
-    dearrow: { community_title: "Bee keeper tries backyard hives", votes: 42, title_drift_score: 63 },
+    community_branding: { community_title: "Bee keeper tries backyard hives", votes: 42, title_drift_score: 63 },
     ...over,
   };
 }
@@ -62,10 +62,10 @@ describe("Phase 4 Analyze", () => {
     await waitFor(() => expect(screen.getByTestId("analyze-risk")).toBeInTheDocument());
   });
 
-  it("renders viewer chip, DeArrow pill, jump button; hides null neutral rewrite", async () => {
+  it("renders viewer chip, community title pill, jump button; hides null neutral rewrite", async () => {
     await scanViaForm(makeResult({ ai_audit: { reasoning: "Title overpromises.", contradictions: ["Secret never revealed"], polished_spoiler: "It was about bees.", neutral_title: "" } }));
     expect(screen.getByText(/Skim — Jump to 1:15/)).toBeInTheDocument();
-    expect(screen.getByText(/DeArrow Community Title/)).toBeInTheDocument();
+    expect(screen.getByText(/Community Title/)).toBeInTheDocument();
     expect(screen.getByText(/Bee keeper tries backyard hives/)).toBeInTheDocument();
     expect(screen.queryByText(/Neutral rewrite:/)).not.toBeInTheDocument();
     const jump = screen.getByRole("link", { name: /Jump to 1:15/ });

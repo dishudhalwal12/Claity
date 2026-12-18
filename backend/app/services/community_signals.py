@@ -1,4 +1,4 @@
-"""Free public community signals: DeArrow, SponsorBlock, channel RSS.
+"""Free public community signals: community branding, timeline segments, channel RSS.
 
 Every call is strictly optional (2.5s timeout, any failure -> None, never
 fails a scan), cached 1 hour per video/channel (24h for handle->channelId
@@ -13,10 +13,13 @@ import httpx
 from ..transparency import record_error, log_info, current_errors, run_with_errors
 
 _TIMEOUT = 2.5
+# Public lookup APIs (factual endpoints only).
+COMMUNITY_BRANDING_API_URL = "https://sponsor.ajay.app/api/branding"
+TIMELINE_SEGMENTS_API_URL = "https://sponsor.ajay.app/api/skipSegments"
 _CACHE_TTL = 3600
 _HANDLE_TTL = 24 * 3600
-_dearrow_cache: dict = {}
-_sponsorblock_cache: dict = {}
+_community_branding_cache: dict = {}
+_timeline_segments_cache: dict = {}
 _channel_cache: dict = {}
 _handle_cache: dict = {}
 
@@ -34,7 +37,7 @@ def _cache_set(cache: dict, key: str, value, ttl: int = _CACHE_TTL) -> None:
 
 
 def clear_community_caches() -> None:
-    _dearrow_cache.clear(); _sponsorblock_cache.clear(); _channel_cache.clear(); _handle_cache.clear()
+    _community_branding_cache.clear(); _timeline_segments_cache.clear(); _channel_cache.clear(); _handle_cache.clear()
 
 
 def _cosine(a: str, b: str) -> float:
@@ -47,20 +50,20 @@ def _cosine(a: str, b: str) -> float:
     return tfidf_cosine(a, b)
 
 
-# ---------------- DeArrow ----------------
+# ---------------- Community branding ----------------
 
-def fetch_dearrow(video_id: str, original_title: str = "") -> dict | None:
+def fetch_community_branding(video_id: str, original_title: str = "") -> dict | None:
     if not video_id:
         return None
-    hit = _cache_get(_dearrow_cache, video_id)
+    hit = _cache_get(_community_branding_cache, video_id)
     if hit is not None:
         return hit
     result = None
     try:
-        r = httpx.get("https://sponsor.ajay.app/api/branding",
+        r = httpx.get(COMMUNITY_BRANDING_API_URL,
                       params={"videoID": video_id}, timeout=_TIMEOUT)
         if r.status_code != 200:
-            record_error("dearrow", f"DeArrow branding HTTP {r.status_code} for {video_id}")
+            record_error("community_branding", f"Community branding HTTP {r.status_code} for {video_id}")
         if r.status_code == 200:
             data = r.json()
             items = data.get("titles") or [] if isinstance(data, dict) else []
@@ -85,32 +88,32 @@ def fetch_dearrow(video_id: str, original_title: str = "") -> dict | None:
                 result = {"community_title": best[0], "votes": best[1],
                           "title_drift_score": max(0, min(100, drift))}
     except Exception as e:
-        record_error("dearrow", f"DeArrow branding failed for {video_id}: {type(e).__name__}: {e}")
+        record_error("community_branding", f"Community branding failed for {video_id}: {type(e).__name__}: {e}")
         result = None
     if result is not None:
-        _cache_set(_dearrow_cache, video_id, result)
+        _cache_set(_community_branding_cache, video_id, result)
     return result
 
 
-# ---------------- SponsorBlock ----------------
+# ---------------- Timeline segments ----------------
 
 _SB_CATEGORIES = ["sponsor", "intro", "outro", "selfpromo", "filler", "poi_highlight"]
 _SB_NONCONTENT = {"sponsor", "intro", "outro", "selfpromo", "filler"}
 
 
-def fetch_sponsorblock(video_id: str, duration_sec: float | None = None) -> dict | None:
+def fetch_timeline_segments(video_id: str, duration_sec: float | None = None) -> dict | None:
     if not video_id:
         return None
-    hit = _cache_get(_sponsorblock_cache, video_id)
+    hit = _cache_get(_timeline_segments_cache, video_id)
     if hit is not None:
         return _with_pct(dict(hit), duration_sec)
     result = None
     try:
         prefix = hashlib.sha256(video_id.encode()).hexdigest()[:4]
-        r = httpx.get(f"https://sponsor.ajay.app/api/skipSegments/{prefix}",
+        r = httpx.get(f"{TIMELINE_SEGMENTS_API_URL}/{prefix}",
                       params={"categories": json.dumps(_SB_CATEGORIES)}, timeout=_TIMEOUT)
         if r.status_code not in (200, 404):  # 404 = legitimately no segments
-            record_error("sponsorblock", f"SponsorBlock HTTP {r.status_code} for {video_id}")
+            record_error("timeline_segments", f"Timeline segments HTTP {r.status_code} for {video_id}")
         if r.status_code == 200:
             data = r.json()
             segments = []
@@ -137,10 +140,10 @@ def fetch_sponsorblock(video_id: str, duration_sec: float | None = None) -> dict
                 "highlight_url": (f"https://youtu.be/{video_id}?t={int(highlight['start'])}" if highlight else None),
             }
     except Exception as e:
-        record_error("sponsorblock", f"SponsorBlock lookup failed for {video_id}: {type(e).__name__}: {e}")
+        record_error("timeline_segments", f"Timeline segments lookup failed for {video_id}: {type(e).__name__}: {e}")
         result = None
     if result is not None:
-        _cache_set(_sponsorblock_cache, video_id, result)
+        _cache_set(_timeline_segments_cache, video_id, result)
         return _with_pct(dict(result), duration_sec)
     return None
 
@@ -288,17 +291,17 @@ def _signals_enabled() -> bool:
 def gather_community_signals(video_id: str, title: str = "", author_url: str = "",
                              channel_name: str = "", duration_sec: float | None = None) -> dict:
     """Run all three lookups concurrently; each independently optional."""
-    out = {"dearrow": None, "sponsorblock": None, "channel_track_record": None}
+    out = {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
     if not video_id or not _signals_enabled():
         return out
     try:
         with ThreadPoolExecutor(max_workers=3) as ex:
             # run_with_errors propagates the request errors-collector contextvar
             # into worker threads so their loud failures land in errors[].
-            f_de = ex.submit(run_with_errors, fetch_dearrow, video_id, title)
-            f_sb = ex.submit(run_with_errors, fetch_sponsorblock, video_id, duration_sec)
+            f_de = ex.submit(run_with_errors, fetch_community_branding, video_id, title)
+            f_sb = ex.submit(run_with_errors, fetch_timeline_segments, video_id, duration_sec)
             f_ch = ex.submit(run_with_errors, fetch_channel_track_record, video_id, author_url, channel_name)
-            for key, fut in (("dearrow", f_de), ("sponsorblock", f_sb), ("channel_track_record", f_ch)):
+            for key, fut in (("community_branding", f_de), ("timeline_segments", f_sb), ("channel_track_record", f_ch)):
                 try:
                     out[key] = fut.result(timeout=5)
                 except Exception as e:
@@ -308,5 +311,5 @@ def gather_community_signals(video_id: str, title: str = "", author_url: str = "
                         record_error(key, f"{key} lookup crashed: {type(e).__name__}: {e}")
     except Exception as e:
         record_error("community_signals", f"signal gather crashed: {type(e).__name__}: {e}")
-        return {"dearrow": None, "sponsorblock": None, "channel_track_record": None}
+        return {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
     return out
