@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "BaitLens Checker",
+  "version": "2.0.0",
+  "description": "Anti-clickbait titles & thumbnails, honesty verdicts, and a fullscreen-safe floating video Q&A sticker for YouTube.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["contextMenus", "storage", "activeTab"],
+  "host_permissions": [
+    "*://*.youtube.com/*",
+    "https://sponsor.ajay.app/*",
+    "https://dearrow-thumb.ajay.app/*",
+    "https://i.ytimg.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://opencode.ai/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*.onrender.com/*",
+    "https://*.hf.space/*"
+  ],
+  "action": {
+    "default_title": "BaitLens",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["page_bridge.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "css": ["styles.css"],
+      "js": ["anti_clickbait.js", "player_sticker.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

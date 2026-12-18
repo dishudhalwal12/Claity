@@ -1,7 +1,7 @@
 """SSRF-safe article fetcher + extraction."""
 from __future__ import annotations
 import ipaddress, re, socket
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
@@ -37,18 +37,28 @@ def assert_url_allowed(url: str) -> str:
     return url
 
 def fetch_article(url: str) -> dict:
-    assert_url_allowed(url)
+    # Manual redirect handling: EVERY hop (incl. relative->absolute) is
+    # re-validated by assert_url_allowed before following (QA sweep fix;
+    # blanket follow_redirects=True allowed redirect-to-private-IP SSRF).
     headers={"User-Agent":"BaitLens/1.0 (+research; headline integrity)"}
-    with httpx.Client(timeout=8.0, follow_redirects=True, headers=headers) as client:
-        with client.stream("GET", url) as r:
-            if r.status_code >= 400: raise ValueError(f"Upstream returned HTTP {r.status_code}")
-            chunks=[]; total=0
-            for chunk in r.iter_bytes():
-                total+=len(chunk)
-                if total>MAX_BYTES: break
-                chunks.append(chunk)
-    html=b"".join(chunks).decode("utf-8","ignore")
-    return extract_article(html, url)
+    current = assert_url_allowed(url)
+    with httpx.Client(timeout=8.0, follow_redirects=False, headers=headers) as client:
+        for _hop in range(6):
+            with client.stream("GET", current) as r:
+                if r.status_code in (301, 302, 303, 307, 308):
+                    loc = r.headers.get("location") if hasattr(r, "headers") else None
+                    if not loc: raise ValueError(f"Upstream returned HTTP {r.status_code} without Location")
+                    current = assert_url_allowed(urljoin(current, loc))
+                    continue
+                if r.status_code >= 400: raise ValueError(f"Upstream returned HTTP {r.status_code}")
+                chunks=[]; total=0
+                for chunk in r.iter_bytes():
+                    total+=len(chunk)
+                    if total>MAX_BYTES: break
+                    chunks.append(chunk)
+                html=b"".join(chunks).decode("utf-8","ignore")
+                return extract_article(html, current)
+    raise ValueError("Too many redirects")
 
 def extract_article(html: str, url: str = "") -> dict:
     soup=BeautifulSoup(html, "lxml")

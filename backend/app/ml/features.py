@@ -102,7 +102,7 @@ def subscores_from_features(f: dict[str,float], prob: float) -> dict[str,float]:
     return {"baitness": round(float(min(10,baitness)),1), "curiosity_gap": round(float(curiosity),1),
             "sensationalism": round(float(sens),1), "informativeness": round(float(info),1)}
 
-def detect_tactic(text: str, f: dict[str,float] | None = None) -> str:
+def detect_tactic(text: str, f: dict[str,float] | None = None, prob: float | None = None) -> str:
     low = (text or "").lower()
     if f is None: f = extract_features(text)
     if f["digit_listicle_start"] or re.search(r"\b\d+\s+(ways|reasons|things|tips|facts|secrets)\b", low): return "Listicle / Number Bait"
@@ -111,4 +111,6 @@ def detect_tactic(text: str, f: dict[str,float] | None = None) -> str:
     if re.search(r"what happened next|left everyone|will leave|what (he|she|they) did|here'?s why", low): return "Forward-Referencing Teaser"
     if f["curiosity_gap_score"] >= 3.5: return "Curiosity Gap"
     if f["sensationalism_score"] >= 3.5 or f["all_caps_word_ratio"] > 0.12: return "Emotional Hyperbole"
+    # Tactic-vs-verdict consistency: never call a Borderline/Clickbait verdict informational.
+    if prob is not None and prob >= 0.40: return "Sensational / General Bait"
     return "Informational / Genuine"

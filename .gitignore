@@ -8,5 +8,14 @@ __pycache__/
 *.pyc
 .DS_Store
 .env
+*.apk
 .pytest_cache/
 backend/test_baitlens.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db
+frontend/android/app/src/main/assets/public/
+frontend/android/app/build/
+frontend/android/build/
+frontend/android/.gradle/

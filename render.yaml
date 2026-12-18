@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: baitlens-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:////var/data/baitlens.db
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      # Lite profile (512MB-safe): classical ML only, no torch/DL deps in this image.
+      # Full profile (RoBERTa/SBERT/QA/whisper) runs via backend/Dockerfile.full (e.g. HF Spaces 16GB).
+      - key: BAITLENS_MODEL_PROFILE
+        value: "lite"
+      # Optional: spoiler polishing only. Core detection runs without them.
+      # - key: OPENAI_API_KEY
+      # - key: GEMINI_API_KEY
+    disk:
+      name: baitlens-data
+      mountPath: /var/data
+      sizeGB: 1

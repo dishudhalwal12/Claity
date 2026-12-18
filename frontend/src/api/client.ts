@@ -1,4 +1,4 @@
-import type { BatchResult, Evaluation, Overview, ScanRecord, ScanResult, SpoilerExample } from "../types";
+import type { AskResult, BatchResult, Evaluation, Overview, ScanRecord, ScanResult, SpoilerExample } from "../types";
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000";
 
@@ -17,6 +17,7 @@ export const api = {
   scanText: (headline: string, body: string, channel: string, modelName?: string) => post<ScanResult>("/api/scan/text", { headline, body: body || undefined, channel, model_name: modelName }),
   scanUrl: (url: string) => post<ScanResult>("/api/scan/url", { url }),
   scanYouTube: (payload: { url?: string; title?: string; description?: string; transcript?: string; thumbnail_base64?: string }) => post<ScanResult>("/api/scan/youtube", payload),
+  askYouTube: (payload: { video_id?: string; url?: string; question: string }) => post<AskResult>("/api/scan/youtube/ask", payload),
   spoiler: (headline: string, body: string, url?: string) => post<ScanResult>("/api/spoiler", { headline: headline || undefined, body: body || undefined, url: url || undefined }),
   spoilerExamples: () => req<{ examples: SpoilerExample[] }>("/api/spoiler/examples"),
   demoHeadlines: () => req<{ headlines: string[] }>("/api/demo/headlines"),

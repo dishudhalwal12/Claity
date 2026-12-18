@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileDown, GraduationCap } from "lucide-react";
+import { Check, ChevronDown, Copy, FileDown, GraduationCap } from "lucide-react";
 import { api } from "../api/client";
-import { ErrorBox } from "../components/shared";
-import { ModelTable } from "./Benchmarks";
+import { OfflineApiCard } from "../components/shared";
+import type { View } from "../App";
 
 const CITATIONS = [
  "Biyani, P., Tsioutsiouliklis, K., & Blackmer, J. (2016). “8 amazing secrets for getting more clicks”: Detecting clickbaits in news streams using article layout. Proceedings of HCOMP.",
@@ -13,13 +14,24 @@ const CITATIONS = [
  "Potthast, M., et al. (2017). Webis-Clickbait-17. CLEF.",
 ];
 
-export default function Report() {
+export default function Report({ go }: { go: (v: View) => void }) {
   const q = useQuery({ queryKey: ["report"], queryFn: api.reportPreview });
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const ev = q.data?.evaluation;
   const md = q.data?.markdown ?? "";
   const ch4 = md.includes("## Chapter 4") ? md.slice(md.indexOf("## Chapter 4"), md.indexOf("## Chapter 5")) : "";
+
+  const copyMarkdown = async () => {
+    try {
+      await navigator.clipboard.writeText(ch4 || md);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch { /* clipboard unavailable (insecure context) — preview text remains selectable */ }
+  };
+
   return (
-    <div className="mx-auto w-full max-w-[1180px] px-5 pt-10 pb-40">
+    <div className="mx-auto w-full max-w-[1180px] px-4 pt-6 sm:px-5">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold"><GraduationCap /> Academic Report Studio</h1>
@@ -31,25 +43,33 @@ export default function Report() {
           <a className="btn-ghost" href={api.reportUrl("json")} download>Evaluation (.json)</a>
         </div>
       </div>
-      <ErrorBox error={q.error} />
-      {ev && <section className="glass mb-6 p-5"><h3 className="mb-3 text-sm font-semibold">Table 3 — Model comparison (live)</h3><ModelTable ev={ev} /></section>}
+      {q.isError && <div className="mb-6"><OfflineApiCard onRetry={() => void q.refetch()} /></div>}
+      {ev && <section className="glass mb-6 flex flex-wrap items-center justify-between gap-3 p-5">
+        <p className="text-sm text-white/70">Model comparison lives in Benchmarks (same live `evaluation_report.json` source).</p>
+        <button className="btn-ghost" onClick={() => go("benchmarks")}>View Benchmarks</button>
+      </section>}
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <section className="glass p-6">
-          <h3 className="mb-3 text-sm font-semibold">Chapter 4 preview (auto-generated)</h3>
-          <pre className="max-h-[640px] overflow-auto whitespace-pre-wrap break-words font-sans text-[12.5px] leading-relaxed text-white/80">{ch4 || (q.isLoading ? "Loading…" : "—")}</pre>
+        <section className="glass self-start p-6">
+          <button type="button" onClick={() => setPreviewOpen((o) => !o)} aria-expanded={previewOpen} className="flex w-full items-center justify-between text-sm font-semibold">
+            Preview Chapter 4 Draft
+            <ChevronDown size={16} className={`shrink-0 text-white/50 transition-transform duration-300 ${previewOpen ? "rotate-180" : ""}`} />
+          </button>
+          {previewOpen && (
+            <div className="mt-4">
+              <button type="button" className="btn-ghost mb-3 !py-1.5" onClick={() => void copyMarkdown()}>
+                {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy Markdown"}
+              </button>
+              <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-relaxed text-white/80">{ch4 || (q.isLoading ? "Loading…" : "—")}</pre>
+            </div>
+          )}
         </section>
         <aside className="space-y-5">
           <section className="glass p-5">
             <h3 className="mb-2 text-sm font-semibold">Pack contents</h3>
             <ul className="list-disc space-y-1 pl-5 text-[13px] text-white/65">
-              <li>Title page, Certificate & Declaration templates</li>
-              <li>~600-word Abstract + Keywords</li>
-              <li>Ch. 1 Introduction outline</li>
-              <li>Ch. 2 Literature Review (APA)</li>
-              <li>Ch. 3 Methodology (dataset / 18 features / 4 models)</li>
-              <li>Ch. 4 Results with real metrics & confusion matrices</li>
-              <li>Ch. 5 Findings · Ch. 6: 12 Recommendations, 7 Limitations</li>
-              <li>APA Bibliography</li>
+              <li>Front matter, abstract, Ch. 1–6 with live metrics</li>
+              <li>Dataset, 18 features, hybrid classical + DL methodology</li>
+              <li>APA bibliography</li>
             </ul>
           </section>
           <section className="glass p-5">

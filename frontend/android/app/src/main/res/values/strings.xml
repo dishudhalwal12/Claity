@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BaitLens</string>
+    <string name="title_activity_main">BaitLens</string>
+    <string name="package_name">com.baitlens.app</string>
+    <string name="custom_url_scheme">com.baitlens.app</string>
+</resources>

@@ -21,6 +21,11 @@ def build_markdown(ev: dict | None = None) -> str:
         if cm: cm_lines.append(f"**{name}:** TN={cm[0][0]}, FP={cm[0][1]}, FN={cm[1][0]}, TP={cm[1][1]}")
     f1 = bm.get("f1"); auc=bm.get("roc_auc"); acc=bm.get("accuracy")
     tactic_lines="\n".join([f"- **{k}:** n={v['count']}, mean bait probability={v['avg_bait_prob']:.3f}, clickbait share={v['clickbait_share']:.3f}" for k,v in ev.get("tactic_breakdown",{}).items()])
+    _adv=ev.get("adversarial_benchmark_20") or {}
+    _adv_lines="\n".join([f"- **{k}:** {v.get('accuracy_20')}/20 adversarial, Indian {v.get('indian_correct')}/{v.get('indian_n')}, FP={v.get('fp')}, FN={v.get('fn')}" for k,v in _adv.items() if isinstance(v,dict) and v.get('accuracy_20') is not None])
+    _tf=ev.get("transformer_test_split") or {}
+    _tf_lines=(f"- RoBERTa ({_tf.get('model','ENTUM-AI/roberta-clickbait-classifier')}): accuracy {_tf.get('accuracy')}, F1 {_tf.get('f1')}, ROC-AUC {_tf.get('roc_auc')} on official test split" if _tf.get("status")=="ok" else "")
+    adv_section=(("\n### Adversarial-20 Benchmark\n"+_adv_lines) if _adv_lines else "") + (("\n"+_tf_lines) if _tf_lines else "")
     top="\n".join([f"{i+1}. `{f['term']}` ({f['direction']}, weight {f['weight']})" for i,f in enumerate(ev.get("top_features",[])[:15])])
     return f"""# BaitLens: Clickbait Detection, Spoiling and Media Integrity
 
@@ -78,7 +83,7 @@ Best model selected automatically by F1 then ROC-AUC: **{best}** (F1 {f1}, ROC-A
 {chr(10).join(cm_lines) if cm_lines else 'Train the models to populate.'}
 
 ### Tactic / Category Breakdown
-{tactic_lines or '—'}
+{tactic_lines or '—'} {adv_section}
 
 ### Top Features (Logistic Regression weights)
 {top or '—'}

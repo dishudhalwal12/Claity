@@ -1,0 +1,313 @@
+/* BaitLens extension styles — obsidian/frosted theme injected into YouTube.
+   Colors: bg #07070A family, text #F5F5F7, crimson #EF4444, silver #E4E4E7,
+   emerald-mint #34D399. Zero orange/amber/neon-purple. */
+
+.bl-player-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483640;
+  font-family: "Plus Jakarta Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #F5F5F7;
+}
+
+.bl-sticker-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 92px;
+  width: 46px;
+  height: 46px;
+  z-index: 2147483640;
+  border-radius: 9999px;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 14, 0.88);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  color: #F5F5F7;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.2s ease;
+  padding: 0;
+  outline: none;
+}
+.bl-sticker-btn:hover { opacity: 1; transform: scale(1.06); }
+.bl-sticker-btn[data-verdict="clickbait"] { border-color: #EF4444; }
+.bl-sticker-btn[data-verdict="borderline"] { border-color: #E4E4E7; }
+.bl-sticker-btn[data-verdict="legitimate"] { border-color: #34D399; }
+.bl-sticker-btn svg { width: 20px; height: 20px; pointer-events: none; }
+
+.bl-sticker-score {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #07070A;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.bl-drawer {
+  position: absolute;
+  right: 20px;
+  bottom: 146px;
+  width: 360px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 144px);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  background: rgba(9, 9, 13, 0.94);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  color: #F5F5F7;
+  overflow: hidden;
+  font-size: 13px;
+}
+.bl-drawer[hidden] { display: none; }
+
+.bl-drawer-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex: 0 0 auto;
+}
+.bl-drawer-logo { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; letter-spacing: 0.2px; }
+.bl-drawer-logo svg { width: 16px; height: 16px; }
+.bl-tab {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #F5F5F7;
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bl-tab[data-active="true"] { background: rgba(255, 255, 255, 0.16); }
+.bl-icon-btn {
+  pointer-events: auto;
+  margin-left: auto;
+  width: 28px; height: 28px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #F5F5F7;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px;
+  padding: 0;
+}
+.bl-icon-btn[data-on="true"] { border-color: #34D399; color: #34D399; }
+.bl-icon-btn + .bl-icon-btn { margin-left: 0; }
+
+.bl-drawer-body { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.bl-drawer-body[hidden] { display: none; }
+
+.bl-verdict-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bl-risk-big { font-size: 26px; font-weight: 800; line-height: 1; }
+.bl-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 9999px; font-size: 11px; font-weight: 700;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #F5F5F7;
+}
+.bl-chip[data-kind="clickbait"] { border-color: rgba(239, 68, 68, 0.7); color: #FCA5A5; }
+.bl-chip[data-kind="borderline"] { border-color: rgba(228, 228, 231, 0.7); color: #E4E4E7; }
+.bl-chip[data-kind="legitimate"] { border-color: rgba(52, 211, 153, 0.7); color: #6EE7B7; }
+
+.bl-pd-card {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.bl-pd-label { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(245, 245, 247, 0.55); }
+.bl-pd-text { font-size: 12.5px; line-height: 1.45; color: #F5F5F7; }
+
+.bl-spoiler-box {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px; line-height: 1.5;
+}
+.bl-bar-row { display: grid; grid-template-columns: 88px 1fr 30px; align-items: center; gap: 8px; font-size: 11px; }
+.bl-bar-track { height: 7px; border-radius: 9999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.bl-bar-fill { height: 100%; border-radius: 9999px; background: #E4E4E7; }
+.bl-bar-fill[data-kind="clickbait"] { background: #EF4444; }
+.bl-bar-fill[data-kind="legitimate"] { background: #34D399; }
+
+.bl-jump-btn, .bl-link-btn {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #F5F5F7;
+  border-radius: 9999px;
+  padding: 5px 12px;
+  font-size: 12px; font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.bl-jump-btn:hover, .bl-link-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.bl-drawer-status { font-size: 12px; color: rgba(245, 245, 247, 0.65); }
+
+.bl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bl-qchip {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #F5F5F7; border-radius: 9999px;
+  padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.bl-qchip:hover { background: rgba(255, 255, 255, 0.14); }
+
+.bl-chat { display: flex; flex-direction: column; gap: 8px; min-height: 60px; }
+.bl-msg { max-width: 92%; padding: 8px 11px; border-radius: 14px; font-size: 12.5px; line-height: 1.5; }
+.bl-msg[data-role="user"] { align-self: flex-end; background: rgba(255, 255, 255, 0.14); border-bottom-right-radius: 4px; }
+.bl-msg[data-role="assistant"] { align-self: flex-start; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.09); border-bottom-left-radius: 4px; }
+.bl-msg-source { display: block; margin-top: 4px; font-size: 10px; font-weight: 700; color: rgba(245, 245, 247, 0.5); }
+.bl-citations { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.bl-cite-pill {
+  pointer-events: auto;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #6EE7B7; border-radius: 9999px;
+  padding: 2px 9px; font-size: 11px; font-weight: 700; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.bl-ask-row { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid rgba(255, 255, 255, 0.08); flex: 0 0 auto; }
+.bl-ask-row[hidden] { display: none; }
+.bl-ask-input {
+  pointer-events: auto;
+  flex: 1 1 auto;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+  color: #F5F5F7;
+  padding: 8px 14px;
+  font-size: 13px;
+  outline: none;
+  min-width: 0;
+}
+.bl-ask-input::placeholder { color: rgba(245, 245, 247, 0.45); }
+.bl-ask-btn {
+  pointer-events: auto;
+  background: #F5F5F7; color: #07070A;
+  border: none; border-radius: 9999px;
+  padding: 8px 16px; font-size: 13px; font-weight: 800; cursor: pointer;
+  flex: 0 0 auto;
+}
+
+/* ---- diagnostics / errors (transparency pass) ---- */
+.bl-diagnostics {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #FCA5A5;
+  border-radius: 12px;
+  padding: 9px 11px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  word-break: break-word;
+}
+.bl-diagnostics .bl-pd-label { color: #FCA5A5; }
+
+/* ---- feed card replacement ---- */
+.bl-clean-thumb {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: inherit;
+  display: block !important;
+  pointer-events: none !important;
+  z-index: 10 !important;
+  opacity: 1 !important;
+}
+/* 4:3 letterboxed YouTube auto-frames cropped to fill the 16:9 card. */
+.bl-frame-crop { transform: scale(1.34) !important; }
+/* Class-based hide: survives YouTube Lit/Polymer re-renders that reset inline
+   styles. Opacity ONLY (no visibility:hidden — that can collapse layout and
+   hide descendants in custom elements). */
+.bl-orig-hidden { opacity: 0 !important; }
+.bl-clean-thumb, .bl-orig-toggle { visibility: visible !important; }
+/* Keep YouTube's duration badge above the clean frame (toggle sits at z-20). */
+yt-thumbnail-badge-view-model,
+ytd-thumbnail-overlay-time-status-renderer,
+.yt-lockup-view-model__image yt-thumbnail-badge-view-model {
+  z-index: 11 !important;
+}
+/* YouTube auto-hiding controls must never hide the BaitLens sticker. */
+.html5-video-player.ytp-autohide #bl-player-root,
+.ytp-autohide #bl-player-root {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+.bl-orig-toggle {
+  position: absolute !important;
+  top: 8px; left: 8px;
+  width: 22px; height: 22px;
+  border-radius: 9999px;
+  background: rgba(9, 9, 13, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  z-index: 25 !important;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+  pointer-events: auto;
+}
+.bl-orig-toggle[data-original="true"] { outline: 2px solid #F5F5F7; outline-offset: 1px; }
+.bl-orig-toggle[data-kind="offline"] .bl-orig-dot { background: #F5F5F7; }
+.bl-orig-toggle[data-kind="clickbait"] { box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.85); }
+.bl-orig-toggle[data-kind="borderline"] { box-shadow: inset 0 0 0 2px rgba(228, 228, 231, 0.85); }
+.bl-orig-toggle[data-kind="legitimate"] { box-shadow: inset 0 0 0 2px rgba(52, 211, 153, 0.85); }
+.bl-orig-dot { width: 7px; height: 7px; border-radius: 9999px; background: #F5F5F7; pointer-events: none; }
+.bl-orig-toggle[data-kind="clickbait"] .bl-orig-dot { background: #EF4444; }
+.bl-orig-toggle[data-kind="borderline"] .bl-orig-dot { background: #E4E4E7; }
+.bl-orig-toggle[data-kind="legitimate"] .bl-orig-dot { background: #34D399; }
+
+/* ---- watch action-bar pills ---- */
+.bl-watch-pill {
+  pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(9, 9, 13, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #F5F5F7;
+  border-radius: 9999px;
+  padding: 6px 12px;
+  font-size: 12px; font-weight: 700;
+  cursor: pointer;
+  margin-left: 8px;
+  font-family: "Plus Jakarta Sans", Inter, -apple-system, sans-serif;
+  vertical-align: middle;
+}
+.bl-watch-pill[data-on="true"] { border-color: rgba(52, 211, 153, 0.65); }
+.bl-watch-pill svg { width: 13px; height: 13px; }
