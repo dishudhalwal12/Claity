@@ -19,3 +19,11 @@ frontend/android/app/src/main/assets/public/
 frontend/android/app/build/
 frontend/android/build/
 frontend/android/.gradle/
+.env.*
+!.env.example
+*.log
+local.properties
+.idea/
+*.iml
+coverage/
+htmlcov/
