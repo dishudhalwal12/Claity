@@ -28,25 +28,27 @@ export default function ShareResult({ text, onClose }: { text: string; onClose: 
         </header>
 
         {!url ? (
+          <main className="space-y-4">
           <section className="glass space-y-4 p-6 text-center">
             <p className="text-[15px] font-semibold">No YouTube link found in the shared text</p>
             <p className="text-sm text-white/55">Share a YouTube video here and BaitLens will check its title, thumbnail and transcript for clickbait.</p>
             <button type="button" className="btn-primary" onClick={onClose}>Open BaitLens</button>
           </section>
+          </main>
         ) : q.isPending ? (
-          <VerdictSkeleton label="Analyzing video, transcript & thumbnail…" />
+          <main><VerdictSkeleton label="Analyzing video, transcript & thumbnail…" /></main>
         ) : q.isError ? (
-          <section className="space-y-4">
+          <main className="space-y-4">
             <ErrorBox error={q.error} />
             <button type="button" className="btn-primary" onClick={() => void q.refetch()}>
               <RefreshCw size={16} /> Retry
             </button>
-          </section>
+          </main>
         ) : r ? (
-          <div className="space-y-4">
+          <main className="space-y-4">
             <VerdictResultCard r={r} isYoutube riskTestId="share-multimodal" />
             <TechnicalEvidenceDrawer r={r} isYoutube title="Model & Visual Details" />
-          </div>
+          </main>
         ) : null}
       </div>
     </div>

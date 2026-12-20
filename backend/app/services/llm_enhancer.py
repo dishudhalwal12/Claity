@@ -21,39 +21,44 @@ GO_DEFAULT_MODEL = "deepseek-v4.1-flash-fast"  # fast default (45s read timeout 
 GO_BASE = "https://opencode.ai/inference/go/v1"
 CONSOLE_BASE = "https://opencode.ai/inference/openai/v1"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+OPENAI_BASE = "https://api.openai.com/v1"
 
 # ---------------------------------------------------------------- cache (LRU, 1h TTL, 500 max)
 _cache: "OrderedDict[str, tuple[float, str]]" = OrderedDict()
+_cache_lock = threading.Lock()
 _CACHE_TTL = 3600.0
 _CACHE_MAX = 500
 _tls = threading.local()
 
 
 def _cache_get(key: str) -> str | None:
-    hit = _cache.get(key)
-    if not hit:
-        return None
-    ts, val = hit
-    if time.time() - ts > _CACHE_TTL:
-        _cache.pop(key, None)
-        return None
-    _cache.move_to_end(key)
-    return val
+    with _cache_lock:
+        hit = _cache.get(key)
+        if not hit:
+            return None
+        ts, val = hit
+        if time.monotonic() - ts > _CACHE_TTL:
+            _cache.pop(key, None)
+            return None
+        _cache.move_to_end(key)
+        return val
 
 
 def _cache_set(key: str, val: str) -> None:
-    _cache[key] = (time.time(), val)
-    _cache.move_to_end(key)
-    while len(_cache) > _CACHE_MAX:
-        _cache.popitem(last=False)
+    with _cache_lock:
+        _cache[key] = (time.monotonic(), val)
+        _cache.move_to_end(key)
+        while len(_cache) > _CACHE_MAX:
+            _cache.popitem(last=False)
 
 
 def _clear_llm_cache() -> None:
-    _cache.clear()
+    with _cache_lock:
+        _cache.clear()
 
 
-def _cache_key(provider: str, model: str, prompt: str) -> str:
-    return hashlib.sha256(f"{provider}|{model}|{prompt}".encode()).hexdigest()
+def _cache_key(provider: str, model: str, prompt: str, base_url: str = "") -> str:
+    return hashlib.sha256(f"{provider}|{base_url}|{model}|{prompt}".encode()).hexdigest()
 
 
 def _set_last_meta(provider, model, error, state) -> None:
@@ -92,11 +97,11 @@ def _legacy_openai_config() -> dict | None:
     key = (os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
            or os.getenv("OPENCODE_API_KEY") or "").strip()
     if not base and os.getenv("OPENAI_API_KEY"):
-        base = "https://api.openai.com/v1"
+        base = OPENAI_BASE
     if not base and not key:
         return None
     if not base:
-        base = "https://api.openai.com/v1"
+        base = OPENAI_BASE
     model = (os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or GO_DEFAULT_MODEL).strip()
     headers: dict[str, str] = {}
     if key:
@@ -115,8 +120,8 @@ def _legacy_openai_config() -> dict | None:
             extra = json.loads(extra_raw)
             if isinstance(extra, dict):
                 headers.update({str(k): str(v) for k, v in extra.items()})
-        except Exception:
-            pass
+        except json.JSONDecodeError as e:
+            record_error("llm", f"invalid LLM_EXTRA_HEADERS JSON ignored: {e}")
     provider = "opencode_go" if "/inference/go" in base else "openai_compat"
     return {"provider": provider, "base": base.rstrip("/"), "key": key or None,
             "model": model, "headers": headers, "tier": "free"}
@@ -191,6 +196,11 @@ def _resolve_config(llm_config=None) -> dict | None:
         resolved = _request_config(llm_config)
         if resolved is not None:
             return resolved
+        prov = (_cfg_get(llm_config, "provider") or "auto").strip().lower()
+        has_override = any(_cfg_get(llm_config, k) for k in ("api_key", "base_url", "model"))
+        if prov != "auto" or has_override:
+            # Explicit provider selection must not silently hop to another server env provider.
+            return None
     legacy = _legacy_openai_config()
     if legacy is not None:
         return legacy
@@ -204,7 +214,7 @@ def llm_enabled(llm_config=None) -> bool:
 def _http_timeout() -> httpx.Timeout:
     try:
         read = float(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
-    except Exception:
+    except ValueError:
         read = 45.0
     return httpx.Timeout(connect=10.0, read=read, write=10.0, pool=10.0)
 
@@ -277,7 +287,7 @@ def _enhance_with_meta(prompt: str, max_tokens: int | None = None, llm_config=No
         return None, None, None, None
     prompt = _budget_prompt(prompt)
     provider, model = cfg["provider"], cfg["model"]
-    ckey = _cache_key(provider, model, prompt)
+    ckey = _cache_key(provider, model, prompt, cfg.get("base", ""))
     cached = _cache_get(ckey)
     if cached is not None:
         _set_last_meta(provider, model, None, "ok")
@@ -420,7 +430,9 @@ def build_ai_audit_detailed(title: str, verdict: str, risk_score, top_chunks, qa
     if not err:
         where = f"{meta.get('provider') or 'llm'} model={meta.get('model') or '?'}"
         snippet = re.sub(r"\s+", " ", str(text or ""))[:300]
-        err = redact(f"ai_audit: {where} returned invalid JSON audit: {snippet}")
+        cfg = _resolve_config(llm_config)
+        extra_sec = [cfg["key"]] if (cfg and cfg.get("key")) else None
+        err = redact(f"ai_audit: {where} returned invalid JSON audit: {snippet}", extra_secrets=extra_sec)
         record_error("llm", err)  # single component: deduped with the llm_error mirror
     build_ai_audit._last_error = err
     build_ai_audit._last_state = "error"

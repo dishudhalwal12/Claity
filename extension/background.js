@@ -17,33 +17,46 @@ const inflight = new Map(); // key -> Promise
 
 const TOGGLE_KEYS = ["antiClickbaitEnabled", "replaceNonSubmittedThumbnails", "formatNonSubmittedTitles", "stickerEnabled"];
 
+const VIDEO_ID_RE = /^[\w-]{6,20}$/;
+
+function isSafeHttpUrl(raw) {
+  try {
+    const p = new URL(String(raw || "")).protocol;
+    return p === "http:" || p === "https:";
+  } catch {
+    return false;
+  }
+}
+
 async function getSettings() {
-  // One storage read, then self-healing settingsVersion:2 migration inline:
-  // upgrade :8000 -> :8019 and reset stale false toggles from earlier builds.
-  // (No in-memory once-flag: an install-time run on empty storage must not
-  // permanently skip fixing values stored by older builds later.)
+  // Run settingsVersion:2 migration ONCE when upgrading from v0/v1 (or when
+  // apiUrl is still the legacy :8000 port). Never revert user-saved false toggles!
   const s = await chrome.storage.local.get({
     apiUrl: DEFAULT_API_URL, webUrl: DEFAULT_WEB_URL, llmConfig: null,
     settingsVersion: 0,
     antiClickbaitEnabled: true, replaceNonSubmittedThumbnails: true,
     formatNonSubmittedTitles: true, stickerEnabled: true,
   });
-  const needsToggles = TOGGLE_KEYS.some((k) => s[k] === false);
-  if ((s.settingsVersion || 0) < 2 || !s.apiUrl || s.apiUrl === "http://localhost:8000" || needsToggles) {
+  const version = Number(s.settingsVersion || 0);
+  const legacyPort = !s.apiUrl || s.apiUrl === "http://localhost:8000";
+  if (version < 2 || legacyPort) {
     const upd = { settingsVersion: 2 };
-    if (!s.apiUrl || s.apiUrl === "http://localhost:8000") upd.apiUrl = DEFAULT_API_URL;
-    for (const k of TOGGLE_KEYS) if (s[k] === false) upd[k] = true;
+    if (legacyPort) upd.apiUrl = DEFAULT_API_URL;
+    if (version < 2) {
+      for (const k of TOGGLE_KEYS) if (s[k] === false) upd[k] = true;
+    }
     try {
       await chrome.storage.local.set(upd);
-      console.log("[BaitLens] settings migrated to v2:", JSON.stringify(upd));
       Object.assign(s, upd);
     } catch (e) {
       console.error("[BaitLens]", "settings migration failed:", (e && e.message) || e);
     }
   }
+  const apiUrl = String(s.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  const webUrl = String(s.webUrl || DEFAULT_WEB_URL).replace(/\/+$/, "");
   return {
-    apiUrl: String(s.apiUrl || DEFAULT_API_URL).replace(/\/+$/, ""),
-    webUrl: String(s.webUrl || DEFAULT_WEB_URL).replace(/\/+$/, ""),
+    apiUrl: isSafeHttpUrl(apiUrl) ? apiUrl : DEFAULT_API_URL,
+    webUrl: isSafeHttpUrl(webUrl) ? webUrl : DEFAULT_WEB_URL,
     llmConfig: s.llmConfig || null,
   };
 }
@@ -168,12 +181,15 @@ async function fetchCleanThumbnail(videoId, time) {
       const resp = await fetchTimeout(url, { credentials: "omit" }, 6000);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const buf = await resp.arrayBuffer();
-      return { ok: true, dataUrl: `data:image/jpeg;base64,${arrayBufferToBase64(buf)}` };
+      if (!buf || buf.byteLength === 0) throw new Error("empty thumbnail response");
+      const ct = (resp.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+      const mime = ct.startsWith("image/") ? ct : "image/jpeg";
+      return { ok: true, dataUrl: `data:${mime};base64,${arrayBufferToBase64(buf)}` };
     } catch (e) {
       // NO silent hq2.jpg fake replacement: report loudly, caller keeps original.
       const reason = e && e.message ? e.message : String(e);
       console.warn(`[BaitLens] Clean thumbnail unavailable for ${videoId}: ${reason}`);
-      return { ok: false, error: `[BaitLens] Clean thumbnail unavailable for ${videoId}: ${reason}` };
+      return { ok: false, error: `Clean thumbnail unavailable for ${videoId}: ${reason}` };
     }
   });
 }
@@ -216,7 +232,12 @@ async function postJson(path, body, timeoutMs) {
       throw new Error(`Backend 404 at ${apiUrl} — another app may be on this port. Check BaitLens API URL in popup settings (e.g. http://localhost:8019).`);
     }
     let detail = "";
-    try { detail = (await resp.json()).detail || ""; } catch (e) { /* ignore */ }
+    try {
+      const bodyJson = await resp.json();
+      detail = (bodyJson && bodyJson.detail) || "";
+    } catch (e) {
+      console.warn("[BaitLens]", `non-JSON error body from ${path}: ${(e && e.message) || e}`);
+    }
     throw new Error(`Backend ${resp.status}${detail ? `: ${detail}` : ""}`);
   }
   return resp.json();
@@ -225,10 +246,16 @@ async function postJson(path, body, timeoutMs) {
 async function handleMessage(msg) {
   const type = msg && msg.type;
   switch (type) {
-    case "FETCH_COMMUNITY_BRANDING":
-      return await fetchCommunityBranding(String(msg.videoId || ""));
-    case "FETCH_CLEAN_THUMBNAIL":
-      return await fetchCleanThumbnail(String(msg.videoId || ""), msg.time);
+    case "FETCH_COMMUNITY_BRANDING": {
+      const vid = String(msg.videoId || "");
+      if (!VIDEO_ID_RE.test(vid)) return null;
+      return await fetchCommunityBranding(vid);
+    }
+    case "FETCH_CLEAN_THUMBNAIL": {
+      const vid = String(msg.videoId || "");
+      if (!VIDEO_ID_RE.test(vid)) return { ok: false, error: "Invalid videoId" };
+      return await fetchCleanThumbnail(vid, msg.time);
+    }
     case "SCAN_FEED_BATCH": {
       const items = Array.isArray(msg.items) ? msg.items.slice(0, 25) : [];
       const key = `feed:${JSON.stringify(items)}`;
@@ -264,6 +291,7 @@ async function handleMessage(msg) {
     case "TEST_BACKEND": {
       const { apiUrl } = await getSettings();
       const base = String(msg.apiUrl || apiUrl).replace(/\/+$/, "");
+      if (!isSafeHttpUrl(base)) throw new Error("Backend URL must use http:// or https://");
       const resp = await fetchTimeout(`${base}/api/health`, {}, 6000);
       if (resp.status === 404) {
         throw new Error(`Backend 404 at ${base} — another app may be on this port. Check BaitLens API URL in popup settings (e.g. http://localhost:8019).`);
@@ -290,19 +318,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // Right-click context menu (unchanged behavior, webUrl from settings).
 chrome.runtime.onInstalled.addListener(async () => {
   await getSettings();
+  try {
+    await chrome.contextMenus.removeAll();
+  } catch (e) {
+    console.warn("[BaitLens]", "contextMenus.removeAll failed:", (e && e.message) || e);
+  }
   chrome.contextMenus.create({
     id: "baitlens-check",
     title: "Check with BaitLens",
     contexts: ["link", "page"],
     documentUrlPatterns: ["*://*.youtube.com/*"],
-    targetUrlPatterns: ["*://www.youtube.com/*", "*://youtube.com/*", "*://youtu.be/*", "*://*.youtube.com/*"],
+    targetUrlPatterns: ["*://youtube.com/*", "*://youtu.be/*", "*://*.youtube.com/*"],
   });
 });
 
 chrome.contextMenus.onClicked.addListener(async (info) => {
   if (info.menuItemId !== "baitlens-check") return;
   const target = info.linkUrl || info.pageUrl || "";
-  if (!target) return;
+  if (!target || !isSafeHttpUrl(target)) return;
   const { webUrl } = await getSettings();
   await chrome.tabs.create({ url: `${webUrl}/?yt=${encodeURIComponent(target)}` });
 });

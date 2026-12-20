@@ -75,7 +75,11 @@ def extract_thumbnail_text(image_bytes: bytes, transcript_text: str = "") -> dic
         try:
             from .predictor import predict_one
             bait = float(predict_one(joined)["risk_score"])  # canonical 0-100
-        except Exception:
+        except RuntimeError as e:
+            record_error("thumbnail_ocr", f"OCR text bait scoring failed: {e}")
+            raise
+        except Exception as e:
+            record_error("thumbnail_ocr", f"OCR text bait scoring failed: {type(e).__name__}: {e}")
             bait = None
         alignment = None
         if transcript_text:
@@ -84,7 +88,8 @@ def extract_thumbnail_text(image_bytes: bytes, transcript_text: str = "") -> dic
                 emb = embed_texts([joined, transcript_text[:4000]])
                 cos = float(emb[0] @ emb[1]) if emb is not None else tfidf_cosine(joined, transcript_text[:4000])
                 alignment = round(max(0.0, min(1.0, cos)) * 100, 1)
-            except Exception:
+            except Exception as e:
+                record_error("thumbnail_ocr", f"OCR transcript alignment failed: {type(e).__name__}: {e}")
                 alignment = None
         return {
             "texts": texts,

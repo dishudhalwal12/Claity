@@ -1,126 +1,165 @@
 # BaitLens
 
-BaitLens checks whether a YouTube title and thumbnail promise more than the video delivers. It scores the title, inspects the thumbnail, compares both against the transcript, and puts the verdict and the spoiler up front. The web app, the Chrome extension and the Android app all run the same scan.
+BaitLens checks clickbait across YouTube videos, news headlines, and articles. It scores the title, thumbnail, and transcript separately, extracts the factual answer when captions or article text exist, and shows an explicit `Unverified` state when they do not.
 
-The core runs locally. The trained title model, the thumbnail heuristics, transcript alignment and the extractive QA span need no API key. AI providers polish the audit wording and answer chat questions when one is configured. When none is configured, the local engine answers and the response says which engine produced the result. Nothing silently substitutes one model for another: a failed provider call is logged with a `[BAITLENS ERROR]` line and returned in the response `errors` list and `llm_error` field.
+The core scoring pipeline runs offline with no API key. An optional LLM layer (Google AI Studio, OpenCode Go, or an OpenAI-compatible endpoint such as Ollama or LM Studio) polishes the Promise vs. Delivery audit and grounded Q&A. Per-request keys passed from the Chrome extension are kept in memory for that call and are never written to SQLite or logs.
 
-## Run it
+```text
+YouTube Tab (page_bridge.js)        Web App (React + Vite)      Android APK (Capacitor)
+  signed timedtext + metadata         /, /app, /channels,         ACTION_SEND Share Intent
+         |                            /batch, /benchmarks,        to ShareResult
+         v                            /report
+Chrome MV3 Extension <--------------------+---------------------------+
+  (background.js proxy)                   |
+         |                                v
+         +-----------------------> FastAPI Backend (:8019)
+                                     |-- routes.py / me_routes.py (rate limits, cache, SQLite WAL)
+                                     |-- services/ (scanner, youtube_analyzer, community_signals,
+                                     |              llm_enhancer, url_analyzer, auth, academic_export)
+                                     +-- ml/ (18-feature ensemble, RoBERTa, SBERT, SQuAD2 QA,
+                                              DeBERTa NLI, RapidOCR, slop detector)
+```
+
+## Quick start
+
+### One-click launcher (recommended)
+
+Double-click `Start BaitLens.command` on macOS Finder, or run:
 
 ```bash
-./start.sh
+./setup_and_run.sh
 ```
 
-That installs dependencies, trains the bundled demo model if the artifact is missing, then starts the API on http://localhost:8000 and the web app on http://localhost:5173. The `Makefile` splits the same steps into `setup`, `train`, `backend`, `frontend` and `start` targets.
+The script checks `python3` (3.10+), `node` (18+), `npm`, and `ffmpeg`, creates `backend/.venv`, installs `requirements.txt` and `requirements-full.txt`, pre-warms the full-profile models, installs frontend dependencies, and starts:
 
-For a one-click start, double-click `Start BaitLens.command` on macOS or run `./setup_and_run.sh` in a terminal. It installs dependencies only when the requirement files change, loads the full profile models once, and starts the backend on 8019 and the frontend on 5173. It refuses to start over a port owned by another app instead of killing anything. `run_demo.sh` is an older LAN launcher kept for reference, and `start.sh` remains the plain starter for hosted or lite setups.
+- Backend API: `http://localhost:8019` (health check at `/api/health`)
+- Frontend web app: `http://localhost:5173`
 
-One port note for this workspace: the backend runs on **8019** here because another local service owns 8000, and the Chrome extension defaults to 8019 for the same reason. `start.sh` and the `Makefile` still use 8000. If you see `Backend 404` from the extension, another app is probably on the port in its settings. Set the popup Backend API URL to `http://localhost:8019`, or start uvicorn with `--port 8000` and use 8000 consistently. Interactive API docs are at `/docs`; health is at `/api/health`.
+Existing keys in `backend/.env` are left untouched. Repeat runs skip installs when requirement hashes and lockfiles have not changed, and refuse to kill unrelated processes on occupied ports.
 
-## Repository layout
+### Manual dev servers
 
-```
-backend/app/api/        FastAPI handlers. Validation, rate limits, responses.
-backend/app/services/   Scanner orchestration, YouTube ingest, community signals, LLM calls.
-backend/app/ml/         Features, predictor, explainer, spoiler, alignment, QA, NLI, OCR.
-backend/tests/          Pytest suites.
-backend/artifacts/      Trained model bundle and evaluation report.
-frontend/src/           React web app: Analyze, History and Batch, Benchmarks, Report.
-frontend/android/       Capacitor project for the Android app.
-extension/              Chrome MV3 extension. Plain JavaScript, no build step.
-CONTEXT.md              Long-form notes on the system, metrics and verification.
-AGENTS.md               Engineering, security and quality standard for this repo.
-```
-
-## How a scan works
-
-The title gets a risk score from a model trained on clickbait headlines. Eighteen features describe the text itself, things like capitalisation, punctuation, digits and curiosity bait words. You can run any of the bundled models per scan, and the spoiler view shows which tokens pushed the score up or down.
-
-The thumbnail is downloaded on the server and measured with Pillow. Saturation, shock colours, contrast and edge density roll up into one exaggeration score from 0 to 100. In the full profile, OCR reads any text burned into the thumbnail and blends its bait score into that number.
-
-Captions come from the video. The server tries English manually created and generated tracks first, then translates the primary track (Hindi first when it exists), and only downloads audio for Whisper transcription when no usable caption track can be fetched. The Chrome extension can also send captions it read from the open tab, which avoids server side caption blocks entirely. Alignment between title and transcript uses sentence embeddings in the full profile and TF-IDF in the lite profile. A calibrated NLI check can raise the mismatch score when the transcript contradicts the title.
-
-The three parts combine into one multimodal score: 55 percent title, 30 percent thumbnail, 15 percent mismatch. Verdicts follow the same cutoffs everywhere, at or above 65 for Clickbait and 40 to 64 for Borderline. A separate delivery card reports honesty out of 10, the gap between promise and delivery, padding, and an AI slop score that never feeds back into the clickbait score. The spoiler points at the moment the video actually pays off the title, with a jump link to that timestamp.
-
-When no transcript or description is available, BaitLens says so plainly. The verdict becomes Unverified, mismatch and honesty come back as null instead of invented numbers, and the drawer offers a Transcribe Audio button that runs Whisper on demand. Ask Video answers from whatever context exists and labels it honestly, including description only and no transcript states.
-
-## AI providers
-
-Servers can configure one provider in `backend/.env` (see `backend/.env.example` for commented templates). Google AI Studio uses the `x-goog-api-key` header and structured JSON output. OpenCode Go uses `https://opencode.ai/inference/go/v1/chat/completions` with a Bearer key, a session header and an identifying user agent. OpenCode Console, OpenAI and local servers such as Ollama or LM Studio use the OpenAI compatible shape, using the environment names `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`.
-
-Exactly the configured model is called, once, with a 45 second read timeout by default (`LLM_TIMEOUT_SECONDS` overrides it). There is no model hopping and no silent retry in a different format. Successful replies are cached in memory for an hour. The Chrome extension can also carry your own key per request. That key lives only in `chrome.storage.local`, travels with the scan request, and is never written to the server database, logs or responses. Custom base URLs get an SSRF check: HTTPS to public hosts, or plain HTTP to localhost for local servers.
-
-## Chrome extension
-
-Load it unpacked from this exact folder:
-
-```
-/Users/dishu/Downloads/BaitLens/extension
-```
-
-Open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and select that folder. Pin BaitLens if you want the toolbar button.
-
-On YouTube pages the extension replaces clickbait titles and thumbnails with cleaner ones. Community titles and frames come first. Otherwise the backend scores the visible titles in one batch, and unsubmitted videos get YouTube’s own mid video frame plus a formatted title (emojis removed, shouting capitalisation normalised, acronyms such as NASA and RBI left alone). Every changed card carries a small badge coloured by verdict. Hovering shows the risk percentage and where the clean version came from. Clicking the badge flips that card back to the original without opening the video. Shorts thumbnails stay untouched.
-
-On watch pages a round sticker sits inside the player frame, so it stays visible in fullscreen. It opens a drawer with two tabs. Verdict shows risk, honesty, slop, the promise against delivery, the spoiler with a seek button, and bars for title bait, thumbnail hype and mismatch. Ask Video chats over the transcript with timestamp citations you can click to seek. Typing in the drawer cannot trigger YouTube playback shortcuts, and Escape closes the drawer instead of leaving fullscreen. Captions for both tabs come from the open tab through a small page bridge, falling back to the server loader when the tab has none.
-
-The popup holds four switches (feed replacer, frame replacement, title formatting, sticker), a Quick Check for the current video, and AI plus connection settings. Quick Check also pulls captions from the tab. The Backend API URL defaults to `http://localhost:8019`, and a one time migration moves older stored settings from port 8000 and resets stale off switches.
-
-## Android app
-
-The web app is wrapped with Capacitor as `com.baitlens.app`. Sharing a YouTube link into BaitLens opens a full screen verdict that scans the video automatically, whether the app was cold or already running.
+Backend (full profile):
 
 ```bash
-cd frontend && CAPACITOR_BUILD=1 VITE_API_URL=http://<your-mac-lan-ip>:8019 npm run build && npx cap sync android
-cd android && ./gradlew assembleDebug   # JDK 21 required; the first run downloads Gradle
+cd backend
+BAITLENS_MODEL_PROFILE=full .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8019 --env-file .env
 ```
 
-The API URL is baked in at build time, so rebuild the APK when the backend address changes. Copy the result to `./app-debug.apk` at the repo root if you want it next to the sources. Cleartext HTTP is enabled in the Android manifest for LAN demos. Turn it off before any store release.
-
-## Model results on the bundled corpus
-
-The repo ships a small demo corpus (2,400 headlines, half bait and half genuine, plus 120 spoiler pairs) so `make train` reproduces a working bundle without downloads. Stratified split, seed 42:
-
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
-|---|---|---|---|---|---|
-| Logistic Regression | 0.9521 | 0.9780 | 0.9250 | 0.9507 | 0.9953 |
-| Linear SVM (Calibrated) | 0.9479 | 0.9778 | 0.9250 | 0.9462 | 0.9953 |
-| Random Forest | 0.9417 | 0.9649 | 0.9167 | 0.9402 | 0.9947 |
-| HistGradientBoosting | 0.9375 | 0.9487 | 0.9250 | 0.9345 | 0.9943 |
-
-`CONTEXT.md` has the full 37,870 row results for the production bundle, including the transformer numbers. Every model clears the quality gate used in training (F1 at or above 0.88, ROC-AUC at or above 0.93). Live numbers are at `GET /api/models/benchmarks` and on the Benchmarks page.
-
-## Models and attributions
-
-The classical ensemble in `backend/artifacts/model_bundle.joblib` (Logistic Regression, Linear SVM, Random Forest and HistGradientBoosting, trained by `backend/scripts/train_real_dataset.py`) was trained for BaitLens. The deep models below are third party pretrained weights used as foundations. Their IDs are accurate as shipped, and each one can be swapped for fine tuned weights through an environment variable.
-
-| Model or dataset | Exact source ID | Role in BaitLens | Local or external |
-|---|---|---|---|
-| BaitLens Classical Ensemble | `model_bundle.joblib`, trained in this repo | Title risk scoring | Local |
-| RoBERTa title classifier | `ENTUM-AI/roberta-clickbait-classifier` | Full profile title model | External weights, cached locally |
-| Embedding model | `sentence-transformers/all-MiniLM-L6-v2` | Transcript alignment and retrieval | External weights, cached locally |
-| Extractive QA | `deepset/roberta-base-squad2` | Spoiler and question answering spans | External weights, cached locally |
-| NLI cross encoder | `cross-encoder/nli-deberta-v3-xsmall` | Title against transcript contradiction check | External weights, cached locally |
-| Whisper base (int8) | `openai/whisper-base` weights via faster-whisper | Audio transcription when no captions are usable | External download, local inference |
-| RapidOCR | `rapidocr-onnxruntime` engine | Text inside thumbnails | External package, local inference |
-| Training data | `christinacdl/clickbait_detection_dataset` (37,870 rows) | Training and evaluation | External dataset |
-
-Swap any of the four Hugging Face models with `BAITLENS_ROBERTA_MODEL`, `BAITLENS_SBERT_MODEL`, `BAITLENS_QA_MODEL` or `BAITLENS_NLI_MODEL` in `backend/.env`. Defaults stay as listed above, so a fresh checkout downloads the same weights without extra configuration.
-
-## Tests
+Backend (lite profile, classical ML only, fits in 512 MB RAM):
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests -q   # 97 passed
-cd frontend && npm test && npx tsc --noEmit && npm run build   # 21 passed
+cd backend
+BAITLENS_MODEL_PROFILE=lite .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8019
 ```
 
-The backend suite runs against a throwaway SQLite file and disables rate limiting unless a test enables it. Lite profile runs stay free of the deep learning imports; the full profile lazy loads them only when a scan actually needs them.
-
-## Deployment notes
-
-`backend/Dockerfile` builds the lite image (the default for Render, see `render.yaml`). `backend/Dockerfile.full` builds the full profile with the deep learning stack. API keys stay optional in both. Set `DATABASE_URL` for Postgres, or let SQLite run on the persistent disk Render provides. Scan endpoints are rate limited per bucket (scan 60, ask 120, feed 180 requests per minute per IP), and `RATE_LIMIT_ENABLED=false` turns that off, which is how the test suite runs.
-
-Training on your own headlines works too:
+Frontend:
 
 ```bash
-cd backend && .venv/bin/python scripts/train_custom.py your.csv   # columns: headline,label
+cd frontend
+npm install
+VITE_API_URL=http://localhost:8019 npm run dev -- --port 5173
 ```
+
+## Chrome MV3 extension
+
+The unpacked extension lives in `extension/`. It does two jobs inside YouTube:
+
+1. **Feed cleaner (`anti_clickbait.js`).** Batches visible cards to `/api/scan/feed` (25 per batch), looks up optional community titles and frames, and formats loud ALL-CAPS or punctuated titles into Title Case. Original thumbnails stay visible until replacement frames finish decoding. Portrait Shorts are skipped. Every modified card gets a top-left dot that toggles between the cleaned card and the original.
+2. **In-player sticker and Q&A drawer (`player_sticker.js`).** Mounts inside `#movie_player` so it stays visible in fullscreen and ignores YouTube's autohiding controls. It has two tabs: **Verdict** (risk %, honesty /10, AI slop /10, promise vs. delivery, spoiler, jump link, and a `Transcribe Audio (Whisper)` action when captions are missing) and **Ask Video** (grounded Q&A with clickable timestamp chips). Keyboard events stop in capture phase so `Space`, `K`, `F`, `M`, and `Esc` never fire playback shortcuts while typing.
+
+To avoid YouTube blocking server-side caption fetches (`IpBlocked`), `page_bridge.js` runs in the `MAIN` world on `youtube.com` tabs, intercepts signed `/api/timedtext` URLs, and forwards caption segments, duration, and description through `content.js` and `background.js`.
+
+All LLM traffic goes through the BaitLens backend. API keys entered in the popup stay in `chrome.storage.local` and are attached per request only.
+
+Supported provider presets in `popup.js`:
+- Google AI Studio (Free tier, `gemini-3.5-flash-lite` default; Paid tier, `gemini-3.8-flash` default)
+- OpenCode Go (`deepseek-v4.1-flash-fast` default)
+- Custom OpenAI-compatible base URL
+- Server default (offline ML or server `.env`)
+
+### Local install
+
+1. Start BaitLens with `Start BaitLens.command` or `./setup_and_run.sh`.
+2. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, and select `extension/`.
+3. Open the popup, confirm Backend URL is `http://localhost:8019` (or your hosted API URL), and click **Test Connection**.
+
+## Web app and Android APK
+
+Routes in `frontend/src/App.tsx`:
+
+- `/` — Landing page with interactive sample verdict tabs, pipeline overview, the `/#extension` showcase, and verified benchmark numbers.
+- `/?yt=<url>` — Preserves the query string and routes immediately to `/app?yt=<url>` so links from the extension auto-scan once.
+- `/app` — Main analyzer (`YouTube Video`, `Headline / Article`, and side-by-side `Compare` tab running both scans in parallel via `Promise.allSettled`).
+- `/batch` — SQLite scan history with KPI cards (total scans, clickbait rate, average honesty, average AI slop across full scans), SVG/CSS charts, filters, sorting, and CSV batch scoring with formula-injection neutralization.
+- `/channels` — Channel credibility tracker backed by `GET /api/channels/summary`, grading each channel A through F using `0.65 * avg_risk_score + 0.35 * (clickbait_rate * 100)` (`A < 25`, `B < 40`, `C < 55`, `D < 70`, `F >= 70`), with watchlist pinning and quick re-scan.
+- `/benchmarks` — Live metrics from `backend/artifacts/evaluation_report.json` with ROC curves, F1/AUC bar charts, feature weights, confusion matrices, and Adversarial-20 results.
+- `/report` — Downloadable Markdown, CSV, and JSON report pack.
+
+Every verdict card includes **Save to Collection** (`Watch Later`, `Flagged Bait`, `Research Corpus`, `Verified Good`), Copy Markdown, JSON Evidence download, and Print / Save PDF styles. Press `Cmd+K` (`Ctrl+K`) anywhere to jump between views or trigger account actions.
+
+The Capacitor Android app (`frontend/android/`) registers an `ACTION_SEND` share intent in `ShareIntentPlugin.java` so sharing a YouTube link from the mobile YouTube app opens `ShareResult` and scans it automatically.
+
+## Verified benchmarks
+
+All numbers below come directly from `backend/artifacts/evaluation_report.json`.
+
+Dataset: `christinacdl/clickbait_detection_dataset` (`n = 37,870`; train `30,296`, validation `3,787`, test `3,787`; `20,020` clickbait, `17,850` genuine; `120` spoiler pairs; seed `42`; 5-fold CV).
+
+| Model | Accuracy | Precision | Recall | F1 | ROC-AUC | 5-Fold CV | Avg Inference (ms) |
+|---|---:|---:|---:|---:|---:|---|---:|
+| Logistic Regression | 0.9527 | 0.9615 | 0.9486 | 0.9550 | 0.9907 | 0.9534 ± 0.0023 | 0.035 |
+| Linear SVM (Calibrated) | 0.9525 | 0.9620 | 0.9476 | 0.9547 | 0.9905 | 0.9537 ± 0.0023 | 0.038 |
+| Random Forest | 0.9527 | 0.9629 | 0.9471 | 0.9549 | 0.9876 | 0.9510 ± 0.0018 | 0.168 |
+| HistGradientBoosting (best classical) | 0.9554 | 0.9626 | 0.9525 | 0.9576 | 0.9908 | 0.9566 ± 0.0015 | 0.106 |
+| RoBERTa (`ENTUM-AI/roberta-clickbait-classifier`, MPS) | 0.9847 | 0.9865 | 0.9845 | 0.9855 | 0.9982 | held-out test split | 1.233 |
+
+Adversarial-20 benchmark (20 fixed YouTube titles including 5 Indian/Hinglish cases):
+- RoBERTa: `20/20` (Indian `5/5`, 0 FP, 0 FN)
+- Logistic Regression: `19/20` (Indian `5/5`, FP `[13]`)
+- Linear SVM (Calibrated): `19/20` (Indian `5/5`, FP `[13]`)
+- HistGradientBoosting: `18/20` (Indian `5/5`, FP `[13]`, FN `[1]`)
+- Random Forest: `17/20` (Indian `4/5`, FP `[13, 15]`, FN `[1]`)
+
+## Deployment and configuration
+
+### Frontend (Vercel)
+
+`frontend/vercel.json` sets SPA fallback rewrites and security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and a `Content-Security-Policy` allowing Firebase Auth, YouTube thumbnails, and configured backend origins).
+
+Copy `frontend/.env.example` to set:
+- `VITE_API_URL` (defaults to `http://localhost:8019`; users can also override in the header status pill with `https://` or `http://localhost`/`127.0.0.1` only)
+- `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
+
+In Firebase Console, add `localhost` and your Vercel domain under Authorized Domains.
+
+### Backend (Render lite vs. Docker full)
+
+- `render.yaml` + `backend/Dockerfile` run `BAITLENS_MODEL_PROFILE=lite` (512 MB safe, no `torch`, `transformers`, `sentence-transformers`, `faster-whisper`, or `rapidocr-onnxruntime`).
+- `backend/Dockerfile.full` installs `ffmpeg` and `requirements-full.txt` for `BAITLENS_MODEL_PROFILE=full`.
+- Set `FIREBASE_PROJECT_ID` to enable server-side Firebase ID token verification for `/api/me/*` (returns `401` on invalid/missing tokens, `403` on cross-user access, and `503` when unconfigured; the web app falls back to `localStorage` labeled `"Local browser sync"` when `/api/me/*` returns `503`).
+- Optional `CORS_ALLOWED_ORIGINS` comma-separated allowlist (defaults to `*` for local and Android WebView dev compatibility).
+
+### Optional LLM variables (`backend/.env.example`)
+
+- Google AI Studio: `GEMINI_API_KEY` (sent via `x-goog-api-key` header only) and `GEMINI_MODEL`
+- OpenCode Go: `LLM_BASE_URL=https://opencode.ai/inference/go/v1`, `LLM_API_KEY`, `LLM_MODEL=deepseek-v4.1-flash-fast` (sent with `Authorization: Bearer`, `x-opencode-session` UUID, and `User-Agent`)
+- Local Ollama / LM Studio: `LLM_BASE_URL=http://localhost:11434/v1` or `http://localhost:1234/v1`
+
+## Known limitations and design choices
+
+- **Server-side YouTube caption blocks.** Cloud IPs frequently receive `IpBlocked` from `youtube-transcript-api`. Inside Chrome, the in-tab caption bridge reads captions directly from your browser tab. From the standalone web app or APK, if captions and description are both absent, BaitLens returns `evidence_status: "packaging_only"`, `verdict: "Unverified"`, and `null` for `honesty_score_10`, `content_mismatch`, and `ai_slop_score_10` instead of inventing scores.
+- **No silent fallbacks.** Configured AI or full-profile ML failures are logged once as `[BAITLENS ERROR] <component>: ...` with secrets redacted, returned in `errors[]` (and mirrored to `llm_error` for LLM failures), and never cached in the YouTube scan response cache.
+- **Lite vs. full profile.** Lite mode skips RoBERTa, SBERT, SQuAD2 QA, DeBERTa NLI, RapidOCR, and Whisper. It runs TF-IDF alignment and the 18-feature classical ensemble only.
+- **English-first training data.** Headline models were trained primarily on English news and clickbait headlines, though Adversarial-20 includes 5 Indian/Hinglish examples.
+
+## Models and open-source attributions
+
+- **BaitLens Classical Ensemble** — Logistic Regression, calibrated Linear SVM, Random Forest, and HistGradientBoosting trained on TF-IDF n-grams and 18 engineered features.
+- [`christinacdl/clickbait_detection_dataset`](https://huggingface.co/datasets/christinacdl/clickbait_detection_dataset) — primary training and evaluation corpus (`n = 37,870`).
+- [`ENTUM-AI/roberta-clickbait-classifier`](https://huggingface.co/ENTUM-AI/roberta-clickbait-classifier) — local transformer title classifier (full profile).
+- [`sentence-transformers/all-MiniLM-L6-v2`](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) — semantic title-to-transcript alignment and chunk retrieval (full profile).
+- [`deepset/roberta-base-squad2`](https://huggingface.co/deepset/roberta-base-squad2) — extractive QA spoiler span extraction (full profile).
+- [`cross-encoder/nli-deberta-v3-xsmall`](https://huggingface.co/cross-encoder/nli-deberta-v3-xsmall) — headline-vs-transcript contradiction checking (full profile).
+- [`faster-whisper`](https://github.com/SYSTRAN/faster-whisper) — optional local audio transcription when captions are unavailable (full profile, requires `ffmpeg`).
+- [`rapidocr-onnxruntime`](https://github.com/RapidAI/RapidOCR) — optional local thumbnail text extraction (full profile).

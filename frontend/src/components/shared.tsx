@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { ChevronDown, RefreshCw, Sparkles } from "lucide-react";
-import type { AiAudit, ScanResult } from "../types";
+import { Bookmark, Check, ChevronDown, Copy, Download, Printer, RefreshCw, Sparkles } from "lucide-react";
+import type { AiAudit, CollectionName, ScanError, ScanResult } from "../types";
+import { api, ApiError } from "../api/client";
+import { downloadTextFile, safeExternalUrl } from "../lib/url";
+import { COLLECTIONS, saveLocalItem } from "../lib/collections";
+import { useOptionalAuth } from "../context/AuthContext";
 import TokenHighlighter from "./TokenHighlighter";
 
 export function modelBadge(activeModel: string): string {
@@ -63,7 +67,7 @@ export function VerdictPill({ verdict }: { verdict: string }) {
   return <span className={`chip ${cls}`}>{verdict}</span>;
 }
 
-export function DiagnosticsBanner({ errors, llmError }: { errors?: { component: string; error: string }[]; llmError?: string | null }) {
+export function DiagnosticsBanner({ errors, llmError }: { errors?: ScanError[]; llmError?: string | null }) {
   if ((!errors || errors.length === 0) && !llmError) return null;
   return (
     <div role="alert" data-testid="diagnostics-errors" className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 p-3">
@@ -105,7 +109,7 @@ export function formatMmSs(sec: number | null | undefined): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${m}:${String(ss).padStart(2, "0")}`;
 }
 
-function _normKey(s: string): string { return s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim(); }
+function normKey(s: string): string { return s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim(); }
 
 function ViewerActionChip({ r }: { r: ScanResult }) {
   if (!r.viewer_action) return null;
@@ -133,16 +137,45 @@ function TimelineSegmentsStrip({ r }: { r: ScanResult }) {
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-white/45">
         <span>Timeline segments: {sb.non_content_seconds.toFixed(0)}s non-content{sb.non_content_pct != null ? ` (${sb.non_content_pct}%)` : ""}</span>
-        {sb.highlight_url && sb.highlight_sec != null && (
-          <a href={sb.highlight_url} target="_blank" rel="noreferrer" className="chip hover:bg-white/10">Skip to Highlight ({formatMmSs(sb.highlight_sec)})</a>
+        {safeExternalUrl(sb.highlight_url) && sb.highlight_sec != null && (
+          <a href={safeExternalUrl(sb.highlight_url) ?? undefined} target="_blank" rel="noopener noreferrer" className="chip hover:bg-white/10">Skip to Highlight ({formatMmSs(sb.highlight_sec)})</a>
         )}
       </div>
     </div>
   );
 }
 
+function buildEvidenceMarkdown(r: ScanResult, displayRisk: number): string {
+  const lines = [
+    `# BaitLens Evidence Card`,
+    ``,
+    `- **Title / Headline:** ${r.headline}`,
+    `- **Verdict:** ${r.verdict} (${Math.round(displayRisk)}% risk)`,
+    `- **Tactic:** ${r.tactic}`,
+    `- **Model:** ${modelBadge(r.active_model)}`,
+  ];
+  if (r.delivery_card?.honesty_score_10 != null) {
+    lines.push(`- **Honesty:** ${r.delivery_card.honesty_score_10}/10`);
+  }
+  if (r.delivery_card?.ai_slop_score_10 != null) {
+    lines.push(`- **AI Slop:** ${r.delivery_card.ai_slop_score_10}/10 (${r.delivery_card.ai_slop_label})`);
+  }
+  if (r.spoiler_answer) {
+    lines.push(`- **Spoiler:** ${r.spoiler_answer}`);
+  }
+  if (r.explanation) {
+    lines.push(``, r.explanation);
+  }
+  return lines.join("\n");
+}
+
 export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult; isYoutube: boolean; riskTestId: string }) {
+  const authCtx = useOptionalAuth();
+  const user = authCtx?.user ?? null;
   const [neutralOpen, setNeutralOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [copiedMd, setCopiedMd] = useState(false);
   const displayRisk = isYoutube ? (r.multimodal?.multimodal_misleading_score ?? r.risk_score) : r.risk_score;
   const takeaway = r.ai_audit?.reasoning || r.explanation;
   const neutral = r.ai_audit?.neutral_title || r.neutral_rewrite;
@@ -153,6 +186,48 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
   if (r.transcript_char_count) metaBits.push(`(${r.transcript_char_count} chars)`);
   if (r.model_profile) metaBits.push(r.model_profile === "lite" ? "Lite profile" : "Full profile");
   if (r.alignment_score != null) metaBits.push(`Alignment ${Math.round(r.alignment_score)}%`);
+
+  const saveToCollection = async (collection: CollectionName) => {
+    const uid = user?.uid ?? "guest";
+    const source = r.video_id ? `https://youtu.be/${r.video_id}` : r.article?.url ?? "";
+    if (user) {
+      try {
+        await api.savedCreate({
+          scan_id: r.scan_id ?? null,
+          collection,
+          headline: r.headline,
+          source,
+          channel: r.video_id ? "youtube" : "news",
+          risk_score: Math.round(displayRisk),
+          verdict: r.verdict,
+          payload: { tactic: r.tactic, spoiler_answer: r.spoiler_answer },
+        });
+        setSavedNotice(`Saved to ${collection}`);
+        setSaveOpen(false);
+        return;
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 503)) {
+          setSavedNotice(err instanceof Error ? err.message : "Save failed");
+          return;
+        }
+      }
+    }
+    saveLocalItem(uid, collection, r, source);
+    setSavedNotice(`Saved to ${collection} (Local browser sync)`);
+    setSaveOpen(false);
+  };
+
+  const copyMd = async () => {
+    try {
+      await navigator.clipboard.writeText(buildEvidenceMarkdown(r, displayRisk));
+      setCopiedMd(true);
+      window.setTimeout(() => setCopiedMd(false), 2000);
+    } catch {
+      setSavedNotice("Clipboard unavailable in this browser context.");
+    }
+  };
+
+  const safePayoffUrl = safeExternalUrl(r.payoff_url);
   return (
     <section className={`glass-hero ${heroTint} p-5`} aria-label="Verdict">
       <div className="flex flex-wrap items-center gap-3">
@@ -165,14 +240,14 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
         <div className="mt-3 flex items-start gap-3">
           <img src={r.thumbnail_url} alt="Video thumbnail" className="h-20 w-36 shrink-0 rounded-xl object-cover sm:aspect-video sm:h-auto sm:w-64" />
           <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-medium leading-snug">{r.headline}</p>
-            {r.author && <p className="mt-0.5 text-[12px] text-white/50">{r.author}</p>}
+            <p className="break-words text-[15px] font-medium leading-snug">{r.headline}</p>
+            {r.author && <p className="mt-0.5 text-[12px] text-white/55">{r.author}</p>}
           </div>
         </div>
       ) : (
         <div className="mt-2 min-w-0">
-          <p className="text-[15px] font-medium leading-snug">{r.headline}</p>
-          {r.author && <p className="mt-0.5 text-[12px] text-white/50">{r.author}</p>}
+          <p className="break-words text-[15px] font-medium leading-snug">{r.headline}</p>
+          {r.author && <p className="mt-0.5 text-[12px] text-white/55">{r.author}</p>}
         </div>
       )}
       {takeaway && <p className="mt-3 text-[14px] leading-relaxed text-white/85">{takeaway}</p>}
@@ -201,8 +276,8 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
           <p className="text-[14px] leading-relaxed text-white/90">{r.spoiler_answer}</p>
           {(r.payoff_url || r.payoff_ratio != null) && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {r.payoff_url && r.payoff_timestamp_sec != null && (
-                <a href={r.payoff_url} target="_blank" rel="noreferrer" className="chip hover:bg-white/10">Jump to {formatMmSs(r.payoff_timestamp_sec)} ↗</a>
+              {safePayoffUrl && r.payoff_timestamp_sec != null && (
+                <a href={safePayoffUrl} target="_blank" rel="noopener noreferrer" className="chip hover:bg-white/10">Jump to {formatMmSs(r.payoff_timestamp_sec)} ↗</a>
               )}
               {r.payoff_ratio != null && <span className="text-[11px] text-white/45">Payoff at {Math.round(r.payoff_ratio * 100)}% into video</span>}
             </div>
@@ -217,12 +292,12 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
           <span className="text-[11px] text-white/40">({r.community_branding.votes} votes · drift {r.community_branding.title_drift_score}%)</span>
         </p>
       )}
-      {neutral && _normKey(neutral) !== _normKey(r.headline) && (
+      {neutral && normKey(neutral) !== normKey(r.headline) && (
         <div className="mt-3 text-[13px] text-white/60">
           <p>Neutral rewrite: <span className="text-white/85">{neutral}</span></p>
           {(r.ai_audit?.neutral_titles?.length ?? 0) > 1 && (
             <div className="mt-1">
-              <button type="button" onClick={() => setNeutralOpen((o) => !o)} aria-expanded={neutralOpen} className="text-[12px] font-semibold text-white/60 hover:text-white">3 factual alternatives</button>
+              <button type="button" onClick={() => setNeutralOpen((o) => !o)} aria-expanded={neutralOpen} className="text-[12px] font-semibold text-white/60 hover:text-white">{r.ai_audit?.neutral_titles?.length ?? 0} factual alternatives</button>
               {neutralOpen && (
                 <ul className="mt-1 list-disc pl-5 text-white/75">
                   {(r.ai_audit?.neutral_titles ?? []).map((t, i) => <li key={i}>{t}</li>)}
@@ -235,15 +310,52 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
       {isYoutube && (
         <div className="mt-4 grid gap-2.5">
           <SlimBar label="Title Bait" val={r.multimodal?.title_bait ?? r.risk_score} color="#EF4444" />
-          <SlimBar label="Thumbnail Hype" val={r.multimodal?.thumbnail_exaggeration ?? 0} />
+          {r.multimodal?.thumbnail_exaggeration != null
+            ? <SlimBar label="Thumbnail Hype" val={r.multimodal.thumbnail_exaggeration} />
+            : <p className="text-[12px] text-white/55">Thumbnail Hype — N/A</p>}
           {r.multimodal?.content_mismatch != null
             ? <SlimBar label="Content Mismatch" val={r.multimodal.content_mismatch} color="#34D399" />
-            : <p className="text-[12px] text-white/45">Content Mismatch — N/A — no transcript</p>}
+            : <p className="text-[12px] text-white/55">Content Mismatch — N/A — no transcript</p>}
           {r.slop && <SlimBar label="Fluff / AI Slop" val={r.slop.slop_padding_score} color="#E4E4E7" />}
         </div>
       )}
       <TimelineSegmentsStrip r={r} />
-      <p className="mt-4 text-[12px] leading-relaxed text-white/45">{metaBits.join(" · ")}</p>
+      <div className="no-print mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
+        <div className="relative">
+          <button type="button" onClick={() => setSaveOpen((o) => !o)} className="chip hover:bg-white/10">
+            <Bookmark size={12} /> Save to Collection
+          </button>
+          {saveOpen && (
+            <div className="glass-hero absolute left-0 bottom-full z-30 mb-1.5 w-44 p-1.5">
+              {COLLECTIONS.map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  onClick={() => void saveToCollection(col)}
+                  className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-white/85 hover:bg-white/10"
+                >
+                  {col}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button type="button" onClick={() => void copyMd()} className="chip hover:bg-white/10">
+          {copiedMd ? <Check size={12} /> : <Copy size={12} />} {copiedMd ? "Copied Markdown" : "Copy Markdown"}
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadTextFile("baitlens-evidence.json", JSON.stringify(r, null, 2), "application/json")}
+          className="chip hover:bg-white/10"
+        >
+          <Download size={12} /> JSON Evidence
+        </button>
+        <button type="button" onClick={() => window.print()} className="chip hover:bg-white/10">
+          <Printer size={12} /> Print / PDF
+        </button>
+      </div>
+      {savedNotice && <p className="mt-2 text-xs text-[#6EE7B7]" role="status">{savedNotice}</p>}
+      <p className="mt-3 text-[12px] leading-relaxed text-white/55">{metaBits.join(" · ")}</p>
     </section>
   );
 }
@@ -297,7 +409,14 @@ export function TechnicalEvidenceDrawer({ r, isYoutube, title = "Technical Detai
                 <SlimBar label="Neutral" val={r.nli.neutral * 100} />
                 <SlimBar label="Contradiction" val={r.nli.contradiction * 100} color="#EF4444" />
               </div>
-              <p className="mt-2 text-[12px] text-white/50">{r.nli.verdict_label} — local cross-encoder, no cloud key.</p>
+              <p className="mt-2 text-[12px] text-white/55">{r.nli.verdict_label} — local cross-encoder, no cloud key.</p>
+              {r.nli.status === "error" && r.nli.error && <p className="mt-1 text-[12px] text-[#FCA5A5]">{r.nli.error}</p>}
+            </div>
+          )}
+          {r.thumbnail_ocr?.status === "error" && r.thumbnail_ocr.error && (
+            <div>
+              <h4 className="mb-1 text-[12px] font-bold uppercase tracking-[0.14em] text-white/50">Thumbnail OCR (local)</h4>
+              <p className="text-[12px] text-[#FCA5A5]">{r.thumbnail_ocr.error}</p>
             </div>
           )}
           {r.thumbnail_ocr?.thumbnail_text && (

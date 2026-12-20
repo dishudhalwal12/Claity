@@ -23,7 +23,10 @@
   let antiEnabled = true;
 
   function send(msg) {
-    return chrome.runtime.sendMessage(msg).catch(() => null);
+    return chrome.runtime.sendMessage(msg).catch((e) => {
+      console.error("[BaitLens]", `sendMessage ${msg && msg.type} failed:`, (e && e.message) || e);
+      return { ok: false, error: String((e && e.message) || e) };
+    });
   }
 
   function videoIdFromUrl(url) {
@@ -53,9 +56,9 @@
     const v = document.querySelector("#movie_player video") || document.querySelector("video");
     const t = Number(sec);
     if (v && isFinite(t)) {
-      try { v.currentTime = t; } catch (e) { /* ignore */ }
+      try { v.currentTime = t; } catch (e) { console.warn("[BaitLens]", "seek failed:", (e && e.message) || e); }
       const p = v.play && v.play();
-      if (p && p.catch) p.catch(() => {});
+      if (p && p.catch) p.catch((e) => { console.warn("[BaitLens]", "video play deferred:", (e && e.message) || e); });
     }
   }
 
@@ -114,6 +117,7 @@
       verdictCache.set(videoId, data);
       renderVerdict(data);
       updateSticker(data);
+      if (btn) { btn.disabled = false; btn.textContent = "Transcription complete — re-run?"; }
       console.log(`[BaitLens] whisper transcription complete for ${videoId}: evidence=${data.evidence_status}`);
     } else {
       console.error("[BaitLens]", "force whisper failed:", resp && resp.error);
@@ -238,7 +242,8 @@
       updateSticker(cached);
       return;
     }
-    if (verdictBody && !verdictBody.textContent) {
+    if (verdictBody) {
+      verdictBody.textContent = "";
       verdictBody.appendChild(el("div", "bl-drawer-status", "Scanning with BaitLens…"));
     }
     const caps = await fetchBrowserSegments(videoId);
@@ -257,12 +262,16 @@
     if (!stickerBtn) return;
     if (!data) {
       stickerBtn.dataset.verdict = "";
-      if (scorePill) scorePill.textContent = "";
+      if (scorePill) {
+        scorePill.textContent = "";
+        scorePill.style.display = "none";
+      }
       return;
     }
     stickerBtn.dataset.verdict = verdictKindOf(data);
     if (scorePill) {
       scorePill.textContent = `${Math.round(data.risk_score || 0)}%`;
+      scorePill.style.display = "";
     }
   }
 
@@ -271,6 +280,8 @@
       return [data.provider_used, data.model_used].filter(Boolean).join(" · ");
     }
     const s = data.source || "local";
+    if (s === "ai_error") return "AI error";
+    if (s === "error") return "Backend error";
     if (s === "no_transcript") return "No transcript";
     if (s === "description_only") return "Description only";
     if (s === "ai_chat") return "AI chat";
@@ -355,8 +366,9 @@
         timestamp_label: data.timestamp_label, errors: data.errors,
       });
     } else {
-      console.error("[BaitLens]", "ask failed:", resp && resp.error);
-      turns.push({ role: "assistant", content: "No transcript answer is available for this video yet.", source: "local" });
+      const errMsg = (resp && resp.error) || "Request failed — backend unreachable or returned no answer.";
+      console.error("[BaitLens]", "ask failed:", errMsg);
+      turns.push({ role: "assistant", content: errMsg, source: "error" });
     }
     if (videoIdFromUrl(location.href) === videoId) renderChatTurns();
   }
@@ -490,7 +502,7 @@
     if (!player) return false;
     try {
       if (getComputedStyle(player).position === "static") player.style.position = "relative";
-    } catch (e) { /* ignore */ }
+    } catch (e) { console.warn("[BaitLens]", "player style check failed:", (e && e.message) || e); }
     const existing = document.getElementById("bl-player-root");
     if (existing && existing.parentElement === player) {
       root = existing;
@@ -499,7 +511,6 @@
     if (existing) existing.remove();
     root = el("div", "bl-player-root");
     root.id = "bl-player-root";
-    root.className = "bl-player-root";
 
     stickerBtn = el("button", "bl-sticker-btn");
     stickerBtn.type = "button";
@@ -509,11 +520,6 @@
     scorePill = el("span", "bl-sticker-score", "");
     scorePill.style.display = "none";
     stickerBtn.appendChild(scorePill);
-    const origUpdate = updateSticker;
-    updateSticker = (data) => {
-      origUpdate(data);
-      if (scorePill) scorePill.style.display = data ? "" : "none";
-    };
     stickerBtn.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
       if (drawer && drawer.hidden) openDrawer();
@@ -531,7 +537,7 @@
     player.appendChild(root);
 
     // Survive ad/player DOM swaps inside #movie_player.
-    if (playerObserver) { try { playerObserver.disconnect(); } catch (e) { /* ignore */ } }
+    if (playerObserver) { try { playerObserver.disconnect(); } catch (e) { console.warn("[BaitLens]", "observer disconnect:", (e && e.message) || e); } }
     playerObserver = new MutationObserver(() => {
       const cur = document.getElementById("bl-player-root");
       if (!cur || cur.parentElement !== document.getElementById("movie_player")) scheduleEnsure(0);
@@ -550,14 +556,6 @@
     }
     ensureMounted();
   }
-
-  // Wrap updateSticker so the score pill visibility tracks scan state even
-  // when ensureMounted created a fresh button after a DOM swap.
-  const baseUpdateSticker = updateSticker;
-  updateSticker = (data) => {
-    baseUpdateSticker(data);
-    if (scorePill) scorePill.style.display = data ? "" : "none";
-  };
 
   document.addEventListener("yt-navigate-finish", () => {
     setTimeout(resetForNavigation, 300);

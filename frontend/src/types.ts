@@ -9,7 +9,7 @@ export interface CommunityBrandingInfo { community_title: string; votes: number;
 export interface TimelineSegment { category: string; start: number; end: number; action_type: string; }
 export interface TimelineSegmentsInfo { segments: TimelineSegment[]; non_content_seconds: number; non_content_pct: number | null; highlight_sec: number | null; highlight_url: string | null; }
 export interface ChannelTrackRecord { channel_name: string; sample_size: number; clickbait_count: number; avg_risk_score: number; recent_titles: { title: string; risk_score: number; verdict: string }[]; }
-export interface DeliveryCard { honesty_score_10: number | null; promise: string; delivery: string; gap_score: number | null; padding_score: number; ai_slop_score_10: number | null; ai_slop_label: string; verdict_short: string; source: string; }
+export interface DeliveryCard { honesty_score_10: number | null; promise: string; delivery: string; gap_score: number | null; padding_score: number | null; ai_slop_score_10: number | null; ai_slop_label: string; verdict_short: string; source: string; }
 export interface Citation { timestamp_sec: number; label: string; excerpt: string; }
 export interface ScanError { component: string; error: string; }
 export interface AskResult { answer: string; confidence: number; timestamp_sec: number | null; timestamp_label: string | null; jump_url: string | null; evidence_excerpt: string; source: string; provider_used?: string | null; model_used?: string | null; citations?: Citation[]; llm_error?: string | null; errors?: ScanError[]; }
@@ -26,7 +26,7 @@ export interface ScanResult {
   thumbnail_source?: "url" | "upload" | "none";
   transcript_status?: "ok" | "unavailable" | "error" | "whisper_fallback" | "whisper_audio" | "browser_captions";
   model_profile?: "full" | "lite";
-  alignment_source?: "SBERT" | "TF-IDF" | "error" | string;
+  alignment_source?: "SBERT" | "TF-IDF" | "error" | null;
   qa_spoiler?: QaSpoiler | null;
   ai_audit?: AiAudit | null;
   transcript_char_count?: number;
@@ -51,3 +51,64 @@ export interface Evaluation { best_model: string; models: Record<string, ModelMe
 export interface BatchRow { headline: string; source: string; risk_score: number; verdict: string; probability: number; tactic: string; subscores: Subscores; scan_id?: number; }
 export interface BatchResult { stats: { count: number; mean_risk: number; clickbait: number; borderline: number; legitimate: number; worst: BatchRow[] }; rows: BatchRow[]; scored_csv: string; }
 export interface SpoilerExample { headline: string; body: string; spoiler_type: string; spoiler_answer: string; }
+
+export type CollectionName = "Watch Later" | "Flagged Bait" | "Research Corpus" | "Verified Good";
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  time: number;
+  model_profile?: "full" | "lite";
+  server_llm_enabled?: boolean;
+  auth_enabled?: boolean;
+}
+
+export interface ChannelVideoItem {
+  id: number;
+  headline: string;
+  source: string;
+  risk_score: number;
+  verdict: string;
+  ai_slop_score_10: number | null;
+  evidence_status: string | null;
+  created_at: string;
+}
+
+export interface ChannelSummaryItem {
+  channel_name: string;
+  channel_url: string | null;
+  videos_scanned: number;
+  avg_risk_score: number;
+  clickbait_count: number;
+  clickbait_rate: number;
+  avg_slop_score: number | null;
+  credibility_grade: "A" | "B" | "C" | "D" | "F";
+  last_scanned_at: string;
+  recent_videos: ChannelVideoItem[];
+}
+
+export interface ChannelsSummaryResponse {
+  channels: ChannelSummaryItem[];
+  total_channels: number;
+  total_videos: number;
+  grading_formula: string;
+}
+
+export interface SavedScanItem {
+  id: number | string;
+  scan_id: number | null;
+  collection: CollectionName;
+  headline: string;
+  source: string;
+  channel: string;
+  risk_score: number;
+  verdict: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+  sync_mode?: "cloud" | "local";
+}
+
+export interface SavedScansResponse {
+  items: SavedScanItem[];
+  total: number;
+}

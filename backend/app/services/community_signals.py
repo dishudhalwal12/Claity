@@ -156,7 +156,8 @@ def _with_pct(result: dict, duration_sec: float | None) -> dict:
 
 # ---------------- Channel track record ----------------
 
-_CHANNEL_ID_RE = re.compile(r"channel/(UC[\w-]+)")
+YOUTUBE_RSS_URL = "https://www.youtube.com/feeds/videos.xml"
+_MAX_RSS_BYTES = 2_000_000
 _EXTERNAL_ID_RES = [
     re.compile(r'"externalId"\s*:\s*"(UC[\w-]+)"'),
     re.compile(r'"channelId"\s*:\s*"(UC[\w-]+)"'),
@@ -165,29 +166,44 @@ _EXTERNAL_ID_RES = [
 
 
 def _fetch_handle_html(url: str) -> str | None:
-    """Streamed, size-capped fetch; final host must stay youtube.com.
-    Cap is 1.5MB (not 250KB): YouTube serves the canonical channelId
-    ~900KB into the handle page's JS blob, so a 250KB cap can never
-    contain it. Still bounded by the 2.5s timeout + 24h cache."""
+    """Streamed, size-capped fetch with manual redirect validation; every hop
+    must stay on youtube.com."""
     try:
-        with httpx.Client(timeout=_TIMEOUT, follow_redirects=True,
+        from urllib.parse import urljoin, urlparse
+        current = url
+        with httpx.Client(timeout=_TIMEOUT, follow_redirects=False,
                           headers={"User-Agent": "BaitLens/1.0 (+research; headline integrity)"}) as client:
-            with client.stream("GET", url) as resp:
-                if resp.status_code >= 400:
-                    record_error("channel_rss", f"channel handle page HTTP {resp.status_code}: {url}")
+            for _hop in range(5):
+                parsed = urlparse(current)
+                host = (parsed.hostname or "").lower()
+                if parsed.scheme != "https" or host not in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+                    record_error("channel_rss", f"channel handle host rejected: {host} ({current})")
                     return None
-                host = (resp.url.host or "").lower()
-                if host not in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
-                    record_error("channel_rss", f"channel handle redirect host rejected: {host} ({url})")
-                    return None
-                chunks, total = [], 0
-                for chunk in resp.iter_bytes():
-                    total += len(chunk)
-                    if total > 1_500_000:
-                        chunks.append(chunk[: max(0, 1_500_000 - (total - len(chunk)))])
-                        break
-                    chunks.append(chunk)
-                return b"".join(chunks).decode("utf-8", "ignore") or None
+                with client.stream("GET", current) as resp:
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        loc = resp.headers.get("location")
+                        if not loc:
+                            record_error("channel_rss", f"channel handle redirect without Location: {current}")
+                            return None
+                        current = urljoin(current, loc)
+                        continue
+                    if resp.status_code >= 400:
+                        record_error("channel_rss", f"channel handle page HTTP {resp.status_code}: {current}")
+                        return None
+                    final_host = getattr(getattr(resp, "url", None), "host", None)
+                    if final_host and str(final_host).lower() not in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+                        record_error("channel_rss", f"channel handle final host rejected: {final_host} ({current})")
+                        return None
+                    chunks, total = [], 0
+                    for chunk in resp.iter_bytes():
+                        total += len(chunk)
+                        if total > 1_500_000:
+                            chunks.append(chunk[: max(0, 1_500_000 - (total - len(chunk)))])
+                            break
+                        chunks.append(chunk)
+                    return b"".join(chunks).decode("utf-8", "ignore") or None
+        record_error("channel_rss", f"channel handle exceeded max redirects: {url}")
+        return None
     except Exception as e:
         record_error("channel_rss", f"channel handle fetch failed ({url}): {type(e).__name__}: {e}")
         return None
@@ -235,7 +251,7 @@ def fetch_channel_track_record(video_id: str, author_url: str = "", channel_name
         return hit
     result = None
     try:
-        r = httpx.get("https://www.youtube.com/feeds/videos.xml",
+        r = httpx.get(YOUTUBE_RSS_URL,
                       params={"channel_id": channel_id}, timeout=_TIMEOUT)
         if r.status_code != 200:
             record_error("channel_rss", f"YouTube RSS HTTP {r.status_code} for channel {channel_id}")
@@ -269,6 +285,8 @@ def fetch_channel_track_record(video_id: str, author_url: str = "", channel_name
 
 def _parse_rss_titles(xml_text: str) -> list[str]:
     titles: list[str] = []
+    if not xml_text or len(xml_text) > _MAX_RSS_BYTES or "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
+        return titles
     try:
         root = ET.fromstring(xml_text)
         for entry in root.iter():
@@ -278,7 +296,8 @@ def _parse_rss_titles(xml_text: str) -> list[str]:
                 if child.tag.rsplit("}", 1)[-1] == "title" and child.text and child.text.strip():
                     titles.append(child.text.strip())
                     break
-    except Exception:
+    except ET.ParseError as e:
+        record_error("channel_rss", f"RSS XML parse failed: {e}")
         return []
     return titles
 

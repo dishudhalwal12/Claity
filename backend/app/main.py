@@ -1,31 +1,34 @@
 from __future__ import annotations
+import os
 import time
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from .db import init_db, SessionLocal, ScanRecord
 from .api.routes import router, _save
+from .api.me_routes import me_router
+from .services.auth import auth_enabled
 from .services.scanner import scan_headline
-from .transparency import configure_logging, current_errors, redact
-from fastapi import Request
-from fastapi.responses import JSONResponse
+from .transparency import configure_logging, current_errors, record_error, redact
 
 configure_logging()
 
-from contextlib import asynccontextmanager
+
 @asynccontextmanager
-async def lifespan(app):
+async def lifespan(_app: FastAPI):
     seed_db()
     # Optional full-profile preload (default off; models otherwise lazy-load).
-    import os as _os
-    if _os.getenv("BAITLENS_PRELOAD_MODELS", "").strip().lower() in {"1", "true", "yes", "on"}:
+    if os.getenv("BAITLENS_PRELOAD_MODELS", "").strip().lower() in {"1", "true", "yes", "on"}:
         try:
             from .ml.model_profile import is_full
             if is_full():
                 from .ml.transformer_classifier import available as _tc_available
                 from .ml.semantic_aligner import available as _sa_available
-                _tc_available(); _sa_available()
-        except Exception:
-            pass
+                _tc_available()
+                _sa_available()
+        except Exception as e:
+            record_error("preload", f"Optional model preload failed: {type(e).__name__}: {e}")
     yield
 
 app = FastAPI(title="BaitLens API", version="1.0.0", description="Clickbait Detection, Spoiling & Media Integrity Platform", lifespan=lifespan)
@@ -33,8 +36,11 @@ app = FastAPI(title="BaitLens API", version="1.0.0", description="Clickbait Dete
 # http://localhost origin to a LAN backend carry
 # Access-Control-Request-Private-Network; Starlette rejects those with 400
 # unless this is enabled.
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"], allow_private_network=True)
+_cors_raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "").strip()
+_cors_origins = [o.strip() for o in _cors_raw.split(",") if o.strip()] if _cors_raw else ["*"]
+app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_credentials=False, allow_methods=["*"], allow_headers=["*"], allow_private_network=True)
 app.include_router(router)
+app.include_router(me_router)
 
 SEED = [
  ("You Won't Believe What This Teacher Did in Class — Number 3 Will Shock You!!!","news","Demo News"),
@@ -80,9 +86,15 @@ def health(): return {"status":"ok","service":"BaitLens","time":time.time()}
 
 @app.get("/api/health")
 def health_api():
-    """Phase 5 additive health for the Chrome extension Test Connection button:
-    model profile + whether a server-side LLM is configured (bool only)."""
+    """Health endpoint for web/extension/APK status pill: model profile +
+    boolean flags for optional server LLM and Firebase Auth verification."""
     from .ml.model_profile import get_profile
     from .services.llm_enhancer import llm_enabled
-    return {"status":"ok","service":"BaitLens","time":time.time(),
-            "model_profile": get_profile(), "server_llm_enabled": bool(llm_enabled())}
+    return {
+        "status": "ok",
+        "service": "BaitLens",
+        "time": time.time(),
+        "model_profile": get_profile(),
+        "server_llm_enabled": bool(llm_enabled()),
+        "auth_enabled": bool(auth_enabled()),
+    }

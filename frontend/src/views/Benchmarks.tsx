@@ -45,16 +45,12 @@ export default function Benchmarks() {
   const q = useQuery({ queryKey: ["benchmarks"], queryFn: api.benchmarks });
   const [tab, setTab] = useState<BenchTab>("overview");
   const ev = q.data;
-  const rocData = useMemo(() => {
-    if (!ev) return [];
-    const names = Object.keys(ev.roc_curves);
-    const n = Math.max(0, ...names.map((k) => ev.roc_curves[k].fpr.length));
-    return Array.from({ length: n }, (_, i) => {
-      const row: Record<string, number> = { fpr: ev.roc_curves[names[0]]?.fpr[i] ?? i / Math.max(1, n - 1) };
-      names.forEach((k) => { row[k] = ev.roc_curves[k].tpr[i] ?? 0; }); return row;
-    });
-  }, [ev]);
   const f1Data = useMemo(() => ev ? Object.entries(ev.models).map(([name, m]) => ({ name, f1: m.f1, roc: m.roc_auc, cv: m.cv_mean })) : [], [ev]);
+  const f1MinDomain = useMemo(() => {
+    if (!f1Data.length) return 0.8;
+    const minVal = Math.min(...f1Data.flatMap((d) => [d.f1, d.roc, d.cv]));
+    return Math.max(0, Math.min(0.8, Math.floor(minVal * 20) / 20 - 0.05));
+  }, [f1Data]);
   const featData = useMemo(() => ev ? [...ev.top_features].reverse().map((f) => ({ term: f.term.length > 14 ? f.term.slice(0, 14) + "…" : f.term, fullTerm: f.term, w: Math.abs(f.weight), orig: f.weight })) : [], [ev]);
   const tacticData = useMemo(() => ev ? Object.entries(ev.tactic_breakdown).map(([tactic, v]) => ({ tactic, count: v.count, avg: v.avg_bait_prob })) : [], [ev]);
   const dlCsv = () => { if (!ev) return; const lines = ["model,accuracy,precision,recall,f1,roc_auc,cv_mean,cv_std,avg_inference_ms", ...Object.entries(ev.models).map(([n, m]) => [n, m.accuracy, m.precision, m.recall, m.f1, m.roc_auc, m.cv_mean, m.cv_std, m.avg_inference_ms].join(","))]; downloadText("baitlens-benchmarks.csv", lines.join("\n"), "text/csv"); };
@@ -64,7 +60,7 @@ export default function Benchmarks() {
       <p className="mb-4 text-sm text-white/55">Live <code className="text-white">evaluation_report.json</code> — official test split, 5-fold CV, seed 42.{ev ? <> Best classical: <b className="text-white">{ev.best_model}</b> · dataset n={ev.dataset.n} (clickbait {ev.dataset.clickbait} / genuine {ev.dataset.genuine}) · {ev.dataset.spoiler_pairs} spoiler pairs.</> : ""}</p>
       {q.isError && <div className="mb-4"><OfflineApiCard onRetry={() => void q.refetch()} /></div>}
       {q.isLoading && (
-        <div className="surface-subtle space-y-3 p-5" aria-label="Loading benchmarks">
+        <div className="surface-subtle space-y-3 p-5" role="status" aria-label="Loading benchmarks">
           <div className="shimmer h-4 w-1/3 rounded" />
           <div className="shimmer h-24 w-full rounded-xl" />
           <div className="shimmer h-24 w-full rounded-xl" />
@@ -73,12 +69,14 @@ export default function Benchmarks() {
       )}
       {ev?.note && <div className="glass mb-4 p-4 text-sm">{ev.note}</div>}
       {ev && <>
-        <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Benchmark sections">
-          {TABS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-              className={`rounded-full border px-4 py-2 text-[13px] font-semibold ${tab === t.id ? "tab-frosted" : "border-transparent text-white/55 hover:text-white"}`}>{t.label}</button>
-          ))}
-          <button className="btn-ghost ml-auto" onClick={dlCsv}><Download size={13} />CSV</button>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Benchmark sections">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+                className={`rounded-full border px-4 py-2 text-[13px] font-semibold ${tab === t.id ? "tab-frosted" : "border-transparent text-white/55 hover:text-white"}`}>{t.label}</button>
+            ))}
+          </div>
+          <button type="button" className="btn-ghost" onClick={dlCsv}><Download size={13} />CSV</button>
         </div>
 
         {tab === "overview" && <>
@@ -99,16 +97,20 @@ export default function Benchmarks() {
 
         {tab === "charts" && <div className="grid gap-6 lg:grid-cols-2">
           <section className="glass p-5" id="roc-chart"><div className="mb-3 flex justify-between"><h3 className="text-sm font-semibold">ROC curves</h3><button className="btn-ghost !py-1.5" onClick={() => downloadSvgAsPng("roc-chart", "baitlens-roc.png")}><Download size={13} />PNG</button></div>
-            <ResponsiveContainer width="100%" height={260}><LineChart data={rocData}>
+            <ResponsiveContainer width="100%" height={260}><LineChart>
               <CartesianGrid stroke="rgba(255,255,255,0.08)" /><XAxis dataKey="fpr" type="number" domain={[0, 1]} tick={{ fill: "#A1A1AA", fontSize: 11 }} label={{ value: "FPR", fill: "#A1A1AA", position: "insideBottom", offset: -2 }} />
               <YAxis domain={[0, 1]} tick={{ fill: "#A1A1AA", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#101014", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              {Object.keys(ev.roc_curves).map((n, i) => <Line key={n} dataKey={n} stroke={COLORS[i % COLORS.length]} dot={false} strokeWidth={2} />)}
+              {Object.keys(ev.roc_curves).map((n, i) => {
+                const c = ev.roc_curves[n];
+                const pts = c.fpr.map((fpr, idx) => ({ fpr, [n]: c.tpr[idx] ?? 0 }));
+                return <Line key={n} data={pts} dataKey={n} stroke={COLORS[i % COLORS.length]} dot={false} strokeWidth={2} />;
+              })}
             </LineChart></ResponsiveContainer></section>
           <section className="glass p-5" id="f1-chart"><div className="mb-3 flex justify-between"><h3 className="text-sm font-semibold">F1 · ROC-AUC · CV by model</h3><button className="btn-ghost !py-1.5" onClick={() => downloadSvgAsPng("f1-chart", "baitlens-f1.png")}><Download size={13} />PNG</button></div>
             <ResponsiveContainer width="100%" height={250}><BarChart data={f1Data}>
               <CartesianGrid stroke="rgba(255,255,255,0.08)" /><XAxis dataKey="name" tick={{ fill: "#A1A1AA", fontSize: 10 }} interval={0} angle={-18} textAnchor="end" height={55} />
-              <YAxis domain={[0.8, 1]} tick={{ fill: "#A1A1AA", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#101014", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12 }} />
+              <YAxis domain={[f1MinDomain, 1]} tick={{ fill: "#A1A1AA", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#101014", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Bar dataKey="f1" name="F1" fill="#EF4444" radius={[6, 6, 0, 0]} /><Bar dataKey="roc" name="ROC-AUC" fill="#34D399" radius={[6, 6, 0, 0]} /><Bar dataKey="cv" name="CV mean" fill="#A1A1AA" radius={[6, 6, 0, 0]} />
             </BarChart></ResponsiveContainer></section>

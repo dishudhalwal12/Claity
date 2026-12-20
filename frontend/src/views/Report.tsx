@@ -18,16 +18,22 @@ export default function Report({ go }: { go: (v: View) => void }) {
   const q = useQuery({ queryKey: ["report"], queryFn: api.reportPreview });
   const [previewOpen, setPreviewOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyErr, setCopyErr] = useState<string | null>(null);
   const ev = q.data?.evaluation;
   const md = q.data?.markdown ?? "";
-  const ch4 = md.includes("## Chapter 4") ? md.slice(md.indexOf("## Chapter 4"), md.indexOf("## Chapter 5")) : "";
+  const ch4Start = md.indexOf("## Chapter 4");
+  const ch5Start = md.indexOf("## Chapter 5");
+  const ch4 = ch4Start >= 0 ? md.slice(ch4Start, ch5Start > ch4Start ? ch5Start : undefined) : "";
 
   const copyMarkdown = async () => {
     try {
       await navigator.clipboard.writeText(ch4 || md);
+      setCopyErr(null);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-    } catch { /* clipboard unavailable (insecure context) — preview text remains selectable */ }
+    } catch {
+      setCopyErr("Clipboard unavailable — select and copy the text below.");
+    }
   };
 
   return (
@@ -45,8 +51,8 @@ export default function Report({ go }: { go: (v: View) => void }) {
       </div>
       {q.isError && <div className="mb-6"><OfflineApiCard onRetry={() => void q.refetch()} /></div>}
       {ev && <section className="glass mb-6 flex flex-wrap items-center justify-between gap-3 p-5">
-        <p className="text-sm text-white/70">Model comparison lives in Benchmarks (same live `evaluation_report.json` source).</p>
-        <button className="btn-ghost" onClick={() => go("benchmarks")}>View Benchmarks</button>
+        <p className="text-sm text-white/70">Model comparison lives in Benchmarks (same live <code className="text-white/90">evaluation_report.json</code> source).</p>
+        <button type="button" className="btn-ghost" onClick={() => go("benchmarks")}>View Benchmarks</button>
       </section>}
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <section className="glass self-start p-6">
@@ -59,6 +65,7 @@ export default function Report({ go }: { go: (v: View) => void }) {
               <button type="button" className="btn-ghost mb-3 !py-1.5" onClick={() => void copyMarkdown()}>
                 {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy Markdown"}
               </button>
+              {copyErr && <p className="mb-2 text-xs text-[#FCA5A5]">{copyErr}</p>}
               <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-relaxed text-white/80">{ch4 || (q.isLoading ? "Loading…" : "—")}</pre>
             </div>
           )}

@@ -36,7 +36,7 @@ STOPWORDS = set("the a an and or but if then else when while of at by for with a
 ENT_SUFFIX = ("son","ton","ville","berg","stein","ford","ley","ham","stadt","burgh")
 
 def _tokens(text: str) -> list[str]: return re.findall(r"[A-Za-z][A-Za-z'\-]*", text or "")
-def _sentences(text: str) -> list[str]: return max(1, len(re.findall(r"[.!?]+", text or "")))
+def _sentences(text: str) -> int: return max(1, len(re.findall(r"[.!?]+", text or "")))
 
 def extract_features(text: str) -> dict[str, float]:
     t = text or ""

@@ -7,14 +7,19 @@ empty visual / unavailable transcript instead of failing the scan.
 """
 from __future__ import annotations
 import io, os, re, shutil, subprocess, sys, tempfile, time
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 import httpx
 import numpy as np
 from PIL import Image, ImageStat
 from ..transparency import record_error, log_info
 
 MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024
+Image.MAX_IMAGE_PIXELS = 40_000_000
 TRANSCRIPT_MAX_CHARS = 15_000
+OEMBED_URL = "https://www.youtube.com/oembed"
+YOUTUBE_WATCH_URL = "https://www.youtube.com/watch"
+YTIMG_BASE = "https://i.ytimg.com/vi"
+_VIDEO_ID_RE = re.compile(r"^[\w-]{6,20}$")
 _CACHE_TTL_SECONDS = 3600
 _oembed_cache: dict = {}
 _transcript_cache: dict = {}
@@ -42,13 +47,13 @@ def extract_video_id(url: str) -> str | None:
 
 def fetch_oembed(video_id: str) -> dict:
     try:
-        r=httpx.get("https://www.youtube.com/oembed", params={"url":f"https://www.youtube.com/watch?v={video_id}","format":"json"}, timeout=3)
+        r=httpx.get(OEMBED_URL, params={"url":f"{YOUTUBE_WATCH_URL}?v={video_id}","format":"json"}, timeout=3)
         r.raise_for_status(); d=r.json()
         return {"title":d.get("title",""),"author":d.get("author_name",""),"author_url":d.get("author_url",""),"thumbnail_url":d.get("thumbnail_url","")}
     except Exception as e:
         status = getattr(getattr(e, "response", None), "status_code", None)
         record_error("oembed", f"YouTube oEmbed failed for {video_id} (HTTP {status}): {type(e).__name__}: {e}")
-        return {"title":"","author":"","author_url":"","thumbnail_url":f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"}
+        return {"title":"","author":"","author_url":"","thumbnail_url":f"{YTIMG_BASE}/{video_id}/hqdefault.jpg"}
 
 def fetch_oembed_cached(video_id: str) -> dict:
     hit = _cache_get(_oembed_cache, video_id)
@@ -60,7 +65,7 @@ def fetch_oembed_cached(video_id: str) -> dict:
     return result
 
 def canonical_thumbnail_url(video_id: str) -> str:
-    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+    return f"{YTIMG_BASE}/{video_id}/hqdefault.jpg"
 
 def _is_allowed_thumbnail_host(host: str) -> bool:
     host = (host or "").lower()
@@ -73,22 +78,38 @@ def resolve_thumbnail_url(video_id: str, candidate: str) -> str:
 
 def download_thumbnail_bytes(url: str) -> bytes | None:
     try:
-        with httpx.Client(timeout=4, follow_redirects=True, headers={"User-Agent": "BaitLens/1.0 (+research; headline integrity)"}) as client:
-            with client.stream("GET", url) as r:
-                if r.status_code >= 400:
-                    record_error("thumbnail_download", f"thumbnail GET {url} -> HTTP {r.status_code}")
+        current = url
+        with httpx.Client(timeout=4, follow_redirects=False, headers={"User-Agent": "BaitLens/1.0 (+research; headline integrity)"}) as client:
+            for _hop in range(5):
+                parsed = urlparse(current)
+                if parsed.scheme not in ("http", "https") or not _is_allowed_thumbnail_host(parsed.hostname or ""):
+                    record_error("thumbnail_download", f"thumbnail host rejected: {parsed.hostname} ({current})")
                     return None
-                if not _is_allowed_thumbnail_host(r.url.host or ""):
-                    record_error("thumbnail_download", f"thumbnail redirect host rejected: {r.url.host} ({url})")
-                    return None
-                chunks, total = [], 0
-                for chunk in r.iter_bytes():
-                    total += len(chunk)
-                    if total > MAX_THUMBNAIL_BYTES:
-                        record_error("thumbnail_download", f"thumbnail exceeds {MAX_THUMBNAIL_BYTES} bytes: {url}")
+                with client.stream("GET", current) as r:
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        loc = r.headers.get("location")
+                        if not loc:
+                            record_error("thumbnail_download", f"thumbnail redirect without Location ({current})")
+                            return None
+                        current = urljoin(current, loc)
+                        continue
+                    if r.status_code >= 400:
+                        record_error("thumbnail_download", f"thumbnail GET {current} -> HTTP {r.status_code}")
                         return None
-                    chunks.append(chunk)
-                return b"".join(chunks) or None
+                    final_host = getattr(getattr(r, "url", None), "host", None)
+                    if final_host and not _is_allowed_thumbnail_host(str(final_host)):
+                        record_error("thumbnail_download", f"thumbnail final host rejected: {final_host} ({current})")
+                        return None
+                    chunks, total = [], 0
+                    for chunk in r.iter_bytes():
+                        total += len(chunk)
+                        if total > MAX_THUMBNAIL_BYTES:
+                            record_error("thumbnail_download", f"thumbnail exceeds {MAX_THUMBNAIL_BYTES} bytes: {current}")
+                            return None
+                        chunks.append(chunk)
+                    return b"".join(chunks) or None
+        record_error("thumbnail_download", f"thumbnail exceeded max redirects: {url}")
+        return None
     except Exception as e:
         record_error("thumbnail_download", f"thumbnail GET {url} failed: {type(e).__name__}: {e}")
         return None
@@ -310,6 +331,9 @@ def whisper_transcript_segments(video_id: str) -> tuple[list[dict], str]:
     `metadata_errors` crash in faster-whisper 1.2.1. Never raises."""
     tmpdir = None
     try:
+        if not _VIDEO_ID_RE.fullmatch(video_id or ""):
+            record_error("whisper", f"invalid video_id rejected: {video_id!r}")
+            return [], "error"
         ffmpeg = shutil.which("ffmpeg")
         ytdlp = [sys.executable, "-m", "yt_dlp"]
         if not ffmpeg:
@@ -318,7 +342,7 @@ def whisper_transcript_segments(video_id: str) -> tuple[list[dict], str]:
         tmpdir = tempfile.mkdtemp(prefix="baitlens_whisper_")
         out_tpl = os.path.join(tmpdir, "audio.%(ext)s")
         r = subprocess.run(ytdlp + ["--no-cookies", "--no-playlist", "-f", "bestaudio", "-o", out_tpl,
-                                    f"https://www.youtube.com/watch?v={video_id}"],
+                                    f"{YOUTUBE_WATCH_URL}?v={video_id}"],
                            capture_output=True, text=True, timeout=25)
         if r.returncode != 0:
             record_error("whisper", f"yt-dlp audio download failed for {video_id} (rc={r.returncode}): {_one_line(r.stderr, 300)}")
@@ -474,9 +498,5 @@ def viewer_action(verdict: str, spoiler_answer: str = "", slop_score: float | No
     if verdict == "Legitimate" and slop < 35:
         return "Worth Watching"
     if verdict == "Clickbait":
-        return "Skip — Answer Above"
-    if verdict == "Borderline":
-        return _skim()
-    if verdict == "Borderline":
         return "Skip — Answer Above"
     return "Worth Watching"

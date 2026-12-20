@@ -210,7 +210,7 @@
   outline: none;
   min-width: 0;
 }
-.bl-ask-input::placeholder { color: rgba(245, 245, 247, 0.45); }
+.bl-ask-input::placeholder { color: rgba(245, 245, 247, 0.58); }
 .bl-ask-btn {
   pointer-events: auto;
   background: #F5F5F7; color: #07070A;
@@ -255,7 +255,7 @@
    hide descendants in custom elements). */
 .bl-orig-hidden { opacity: 0 !important; }
 .bl-clean-thumb, .bl-orig-toggle { visibility: visible !important; }
-/* Keep YouTube's duration badge above the clean frame (toggle sits at z-20). */
+/* Keep YouTube's duration badge above the clean frame (toggle sits at z-25). */
 yt-thumbnail-badge-view-model,
 ytd-thumbnail-overlay-time-status-renderer,
 .yt-lockup-view-model__image yt-thumbnail-badge-view-model {

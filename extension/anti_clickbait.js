@@ -61,7 +61,10 @@
   let flushing = false;
 
   function send(msg) {
-    return chrome.runtime.sendMessage(msg).catch(() => null);
+    return chrome.runtime.sendMessage(msg).catch((e) => {
+      console.error("[BaitLens]", `sendMessage ${msg && msg.type} failed:`, (e && e.message) || e);
+      return { ok: false, error: String((e && e.message) || e) };
+    });
   }
 
   function extractVideoIdFromHref(href) {
@@ -226,11 +229,51 @@
     const st = {
       videoId, origImg: origImg || null, cleanImg: null, titleEl, origTitle,
       cleanTitle: cleanTitle || origTitle, toggle: null, showingOriginal: false,
-      thumbReplaced: false, titleReplaced, sourceLabel: "Clean Frame",
+      thumbReplaced: false, titleReplaced, titleSource: titleSource || null,
+      thumbSource: null, sourceLabel: titleSource || "Clean Frame",
     };
     cardState.set(card, st);
 
     let thumbBox = null;
+    const attachToggle = () => {
+      if (st.toggle || !document.contains(card) || cardState.get(card) !== st) return;
+      const toggle = document.createElement("button");
+      toggle.className = "bl-orig-toggle";
+      toggle.type = "button";
+      toggle.dataset.kind = feedItem ? verdictKind(feedItem.verdict) : "offline";
+      toggle.dataset.original = "false";
+      const dot = document.createElement("span");
+      dot.className = "bl-orig-dot";
+      toggle.appendChild(dot);
+      toggle.setAttribute("aria-label", "Toggle original title and thumbnail");
+      st.toggle = toggle;
+      updateToggleMeta(st, feedItem);
+      toggle.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const cur = cardState.get(card);
+        if (!cur) return;
+        cur.showingOriginal = !cur.showingOriginal;
+        if (cur.origImg) {
+          if (cur.showingOriginal) { cur.origImg.classList.remove("bl-orig-hidden"); cur.origImg.style.opacity = ""; }
+          else if (cur.thumbReplaced) { cur.origImg.classList.add("bl-orig-hidden"); cur.origImg.style.opacity = "0"; }
+        }
+        if (cur.cleanImg) cur.cleanImg.style.visibility = cur.showingOriginal ? "hidden" : "";
+        if (cur.titleEl && cur.origTitle !== null) {
+          cur.titleEl.textContent = cur.showingOriginal ? cur.origTitle : (cur.cleanTitle || cur.origTitle);
+          cur.titleEl.title = cur.showingOriginal ? cur.origTitle : (cur.cleanTitle || cur.origTitle);
+        }
+        cur.toggle.dataset.original = cur.showingOriginal ? "true" : "false";
+        updateToggleMeta(cur, feedItem);
+      });
+      // Never append children to a void <img> element.
+      const badgeHost = thumbBox || card;
+      if (badgeHost && getComputedStyle(badgeHost).position === "static") {
+        badgeHost.style.setProperty("position", "relative", "important");
+      }
+      if (badgeHost) badgeHost.appendChild(toggle);
+    };
     if (origImg && isShortsCard(card, origImg)) {
       console.warn(`[BaitLens] thumb_skipped ${videoId} reason=shorts_card (portrait Shorts left intact)`);
     } else if (origImg) {
@@ -290,9 +333,11 @@
         origImg.style.opacity = "0";
         st.cleanImg = cleanImg;
         st.thumbReplaced = true;
-        st.sourceLabel = label === "community_frame" ? "Community" : "Clean Frame";
+        st.thumbSource = label === "community_frame" ? "Community" : "Clean Frame";
+        st.sourceLabel = [st.titleSource, st.thumbSource].filter((x, i, a) => x && a.indexOf(x) === i).join(" + ") || "Clean Frame";
         const via = label === "community_frame" ? "community" : (label.replace("youtube_frame_", "") || "hq2");
         console.log(`[BaitLens] thumb_applied ${videoId} src=${via} w=${cleanImg.naturalWidth}`);
+        attachToggle();
         updateToggleMeta(st, feedItem);
       };
       cleanImg.onload = () => reveal(cleanImg.dataset.blSource || "youtube_frame_hq2");
@@ -315,7 +360,6 @@
         if (thumbBox && !thumbBox.contains(cleanImg)) thumbBox.appendChild(cleanImg);
         cleanImg.src = frame.url;
       };
-      const skipThumb = (reason) => console.warn(`[BaitLens] thumb_skipped ${videoId} reason=${reason} (original kept)`);
       if (communityTime !== null) {
         cleanImg.dataset.blSource = "community_frame";
         if (thumbBox && !thumbBox.contains(cleanImg)) thumbBox.appendChild(cleanImg);
@@ -331,46 +375,11 @@
       } else {
         useSeededFrame();
       }
-      void skipThumb;
       }
     }
 
-    // ---- Corner toggle badge (Stage D) on every modified card ----
-    if (!st.thumbReplaced && !titleReplaced && !origImg) return;
-    const toggle = document.createElement("button");
-    toggle.className = "bl-orig-toggle";
-    toggle.type = "button";
-    toggle.dataset.kind = feedItem ? verdictKind(feedItem.verdict) : "offline";
-    toggle.dataset.original = "false";
-    const dot = document.createElement("span");
-    dot.className = "bl-orig-dot";
-    toggle.appendChild(dot);
-    toggle.setAttribute("aria-label", "Toggle original title and thumbnail");
-    st.toggle = toggle;
-    updateToggleMeta(st, feedItem);
-    toggle.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      const cur = cardState.get(card);
-      if (!cur) return;
-      cur.showingOriginal = !cur.showingOriginal;
-      if (cur.origImg) {
-        if (cur.showingOriginal) { cur.origImg.classList.remove("bl-orig-hidden"); cur.origImg.style.opacity = ""; }
-        else if (cur.thumbReplaced) { cur.origImg.classList.add("bl-orig-hidden"); cur.origImg.style.opacity = "0"; }
-      }
-      if (cur.cleanImg) cur.cleanImg.style.visibility = cur.showingOriginal ? "hidden" : "";
-      if (cur.titleEl && cur.origTitle !== null) {
-        cur.titleEl.textContent = cur.showingOriginal ? cur.origTitle : (cur.cleanTitle || cur.origTitle);
-        cur.titleEl.title = cur.showingOriginal ? cur.origTitle : (cur.cleanTitle || cur.origTitle);
-      }
-      cur.toggle.dataset.original = cur.showingOriginal ? "true" : "false";
-      updateToggleMeta(cur, feedItem);
-    });
-    const badgeHost = thumbBox || origImg || card;
-    if (badgeHost && getComputedStyle(badgeHost).position === "static") badgeHost.style.setProperty("position", "relative", "important");
-    if (badgeHost) badgeHost.appendChild(toggle);
-    else card.appendChild(toggle);
+    // ---- Corner toggle badge (Stage D) only when title or thumb changed ----
+    if (titleReplaced || st.thumbReplaced) attachToggle();
     card.dataset.blVideoId = videoId;
   }
 
@@ -459,7 +468,7 @@
         if (clean && clean !== orig) {
           el.textContent = clean;
           el.title = clean;
-          console.log(`[BaitLens] watch title ${videoId}: ${branding && branding.title ? "community_frame" : "formatter"}`);
+          console.log(`[BaitLens] watch title ${videoId}: ${branding && branding.title ? "community_title" : "formatter"}`);
         } else if (orig) {
           console.warn(`[BaitLens] watch title for ${videoId} not replaced: no community title and formatter made no change (original kept)`);
         }
@@ -516,7 +525,9 @@
         e.preventDefault(); e.stopPropagation();
         chrome.storage.local.get({ webUrl: "http://localhost:5173" }, (s) => {
           const webUrl = String(s.webUrl || "http://localhost:5173").replace(/\/+$/, "");
-          window.open(`${webUrl}/?yt=${encodeURIComponent(location.href)}`, "_blank");
+          if (/^https?:\/\//i.test(webUrl)) {
+            window.open(`${webUrl}/?yt=${encodeURIComponent(location.href)}`, "_blank", "noopener,noreferrer");
+          }
         });
       });
       host.appendChild(open);

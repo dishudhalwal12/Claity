@@ -14,7 +14,6 @@
 
   function publish(settings) {
     window.BaitLensExt.settings = settings;
-    document.dispatchEvent(new CustomEvent("bl-settings", { detail: settings }));
   }
 
   chrome.storage.local.get(DEFAULTS, (s) => {
@@ -41,7 +40,7 @@
   let reqCounter = 0;
 
   function currentVideoId() {
-    const m = String(location.href || "").match(/[?&]v=([\w-]{11})/);
+    const m = String(location.href || "").match(/[?&]v=([\w-]{11})/) || String(location.href || "").match(/\/(?:shorts|live)\/([\w-]{11})/);
     return m ? m[1] : null;
   }
 

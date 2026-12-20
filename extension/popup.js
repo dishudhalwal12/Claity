@@ -117,10 +117,25 @@ function providerKeyOf(selProvider) {
   return selProvider.value; // values are "provider|tier"
 }
 
+function isYoutubeVideoUrl(raw) {
+  return /youtube\.com\/(watch\?v=|shorts\/|live\/)|youtu\.be\//.test(String(raw || ""));
+}
+
+function isSafeHttpUrl(raw) {
+  try {
+    const p = new URL(String(raw || "")).protocol;
+    return p === "http:" || p === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function currentModelValue() {
-  const custom = els.inpModelCustom.value.trim();
-  if (custom) return custom;
   const v = els.selModel.value;
+  if (v === "__custom__" || els.selProvider.value.startsWith("openai_compat")) {
+    const custom = els.inpModelCustom.value.trim();
+    if (custom) return custom;
+  }
   if (!v || v === "__default__" || v === "__custom__") return "";
   return v;
 }
@@ -171,7 +186,7 @@ async function testConnection() {
 async function quickCheck() {
   const url = state.currentTabUrl;
   els.qcResult.textContent = "";
-  if (!url || !url.includes("youtube.com")) {
+  if (!isYoutubeVideoUrl(url)) {
     els.qcResult.appendChild(el("span", "err", "Open a YouTube video tab to quick-check it."));
     return;
   }
@@ -209,11 +224,12 @@ async function quickCheck() {
     return;
   }
   const card = data.delivery_card || {};
+  const packagingOnly = data.evidence_status === "packaging_only";
   const kvs = el("div", "kvs");
   const rows = [
     ["Risk", `${Math.round(data.risk_score || 0)}% — ${data.verdict || ""}`],
-    ["Honesty", card.honesty_score_10 ? `${card.honesty_score_10}/10` : "—"],
-    ["AI Slop", card.ai_slop_score_10 ? `${card.ai_slop_score_10}/10` : "—"],
+    ["Honesty", card.honesty_score_10 != null ? `${card.honesty_score_10}/10` : (packagingOnly ? "N/A — no transcript" : "—")],
+    ["AI Slop", card.ai_slop_score_10 != null ? `${card.ai_slop_score_10}/10` : (packagingOnly ? "N/A — no transcript" : "—")],
     ["Viewer action", data.viewer_action || card.verdict_short || "—"],
   ];
   rows.forEach(([k, v]) => {
@@ -284,6 +300,7 @@ function buildPopup() {
   els.btnFull.type = "button";
   els.btnFull.style.display = "none";
   els.btnFull.addEventListener("click", () => {
+    if (!isSafeHttpUrl(state.webUrl)) return;
     chrome.tabs.create({ url: `${state.webUrl}/?yt=${encodeURIComponent(state.currentTabUrl)}` });
   });
   s2.appendChild(els.btnFull);
@@ -308,7 +325,15 @@ function buildPopup() {
 
   els.selModel = document.createElement("select");
   els.selModel.id = "selModel";
-  els.selProvider.addEventListener("change", () => fillModelOptions(els.selProvider.value, els.inpModelCustom.value.trim() || null));
+  els.selProvider.addEventListener("change", () => {
+    els.inpModelCustom.value = "";
+    fillModelOptions(els.selProvider.value, null);
+  });
+  els.selModel.addEventListener("change", () => {
+    const show = els.selModel.value === "__custom__" || els.selProvider.value.startsWith("openai_compat");
+    els.inpModelCustom.style.display = show ? "" : "none";
+    if (!show) els.inpModelCustom.value = "";
+  });
   body.appendChild(field("Model", els.selModel));
 
   els.inpModelCustom = document.createElement("input");
@@ -338,6 +363,7 @@ function buildPopup() {
   body.appendChild(field("Web App URL", els.inpWebUrl));
 
   els.inpBaseUrl = document.createElement("input");
+  els.inpBaseUrl.id = "inpBaseUrl";
   els.inpBaseUrl.type = "text";
   els.inpBaseUrl.placeholder = "Custom base URL (openai_compat only, optional)";
   body.appendChild(field("Custom Base URL", els.inpBaseUrl));
@@ -399,7 +425,7 @@ function init() {
     const tab = tabs && tabs[0];
     state.currentTabId = tab ? tab.id : null;
     state.currentTabUrl = (tab && tab.url) || "";
-    if (state.currentTabUrl.includes("youtube.com/watch")) {
+    if (isYoutubeVideoUrl(state.currentTabUrl)) {
       els.qcVideo.textContent = state.currentTabUrl;
     } else if (state.currentTabUrl) {
       els.qcVideo.textContent = `Current tab is not a YouTube video: ${state.currentTabUrl}`;

@@ -1,28 +1,68 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Zap, ScanSearch, History, BarChart3, GraduationCap } from "lucide-react";
+import { Zap, ScanSearch, History, BarChart3, GraduationCap, ShieldAlert, Command, LogOut, Bookmark } from "lucide-react";
+import Landing from "./views/Landing";
 import Analyze from "./views/Analyze";
 import Batch from "./views/Batch";
+import Channels from "./views/Channels";
 import Benchmarks from "./views/Benchmarks";
 import Report from "./views/Report";
 import ShareResult from "./views/ShareResult";
+import BackendStatusPill from "./components/BackendStatusPill";
+import AuthModal from "./components/AuthModal";
+import CommandPalette from "./components/CommandPalette";
+import SavedLibraryModal from "./components/SavedLibraryModal";
+import { useAuth } from "./context/AuthContext";
 import { extractYouTubeUrl, shouldProcessShare, type LastShare } from "./share";
 import { ShareIntent, isNativeShareAvailable } from "./native/shareIntent";
 
-export type View = "analyze" | "history" | "benchmarks" | "report";
-const PATHS: Record<View, string> = { analyze: "/", history: "/batch", benchmarks: "/benchmarks", report: "/report" };
-const FROM_PATH = (p: string): View => (Object.entries(PATHS).find(([, v]) => v === p)?.[0] as View) ?? "analyze";
+export type View = "landing" | "analyze" | "history" | "channels" | "benchmarks" | "report";
 
-const TABS: { id: View; label: string; mobileLabel: string; icon: typeof ScanSearch }[] = [
+const PATHS: Record<View, string> = {
+  landing: "/",
+  analyze: "/app",
+  history: "/batch",
+  channels: "/channels",
+  benchmarks: "/benchmarks",
+  report: "/report",
+};
+
+function resolveInitialRoute(): { view: View; redirectedSearch?: string } {
+  const path = window.location.pathname;
+  const search = window.location.search;
+  if (path === "/" && new URLSearchParams(search).has("yt")) {
+    return { view: "analyze", redirectedSearch: search };
+  }
+  const found = Object.entries(PATHS).find(([, p]) => p === path)?.[0] as View | undefined;
+  return { view: found ?? "landing" };
+}
+
+const NAV_TABS: { id: View; label: string; mobileLabel: string; icon: typeof ScanSearch }[] = [
   { id: "analyze", label: "Analyze", mobileLabel: "Analyze", icon: ScanSearch },
   { id: "history", label: "History & Batch", mobileLabel: "History", icon: History },
-  { id: "benchmarks", label: "Benchmarks", mobileLabel: "Benchmarks", icon: BarChart3 },
+  { id: "channels", label: "Channels", mobileLabel: "Channels", icon: ShieldAlert },
+  { id: "benchmarks", label: "Benchmarks", mobileLabel: "Bench", icon: BarChart3 },
   { id: "report", label: "Report", mobileLabel: "Report", icon: GraduationCap },
 ];
 
 export default function App() {
-  const [view, setView] = useState<View>(() => FROM_PATH(window.location.pathname));
+  const { user, openModal, logout } = useAuth();
+  const initialRef = useRef(resolveInitialRoute());
+  const [view, setView] = useState<View>(initialRef.current.view);
   const [shareText, setShareText] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [rescanUrl, setRescanUrl] = useState<string | null>(null);
   const lastShare = useRef<LastShare | null>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // Critical contract: preserve /?yt=<url> and rewrite immediately to /app?yt=<url>.
+  useEffect(() => {
+    if (initialRef.current.redirectedSearch) {
+      window.history.replaceState({}, "", `/app${initialRef.current.redirectedSearch}`);
+      initialRef.current.redirectedSearch = undefined;
+    }
+  }, []);
 
   const handleShareText = useCallback((text: string | null | undefined) => {
     if (!text) return;
@@ -42,65 +82,214 @@ export default function App() {
       try {
         const initial = await ShareIntent.getInitialShare();
         if (!cancelled) handleShareText(initial.text);
-      } catch { /* plugin absent (web) — no-op */ }
+      } catch {
+        // plugin absent on web
+      }
       try {
         const l = await ShareIntent.addListener("shareReceived", (e) => handleShareText(e.text));
-        if (cancelled) void l.remove(); else listener = l;
-      } catch { /* plugin absent (web) — no-op */ }
+        if (cancelled) void l.remove();
+        else listener = l;
+      } catch {
+        // plugin absent on web
+      }
     })();
-    return () => { cancelled = true; void listener?.remove(); };
+    return () => {
+      cancelled = true;
+      void listener?.remove();
+    };
   }, [handleShareText]);
 
-  const go = (v: View) => { setView(v); window.history.pushState({}, "", PATHS[v]); window.scrollTo({ top: 0 }); };
+  // Cmd+K / Ctrl+K global command palette.
   useEffect(() => {
-    const onPop = () => setView(FROM_PATH(window.location.pathname));
-    window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setUserMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [userMenuOpen]);
+
+  const go = useCallback((v: View) => {
+    setView(v);
+    setUserMenuOpen(false);
+    window.history.pushState({}, "", PATHS[v]);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const triggerRescan = useCallback(
+    (url: string) => {
+      setRescanUrl(url);
+      go("analyze");
+    },
+    [go],
+  );
+
+  useEffect(() => {
+    const onPop = () => setView(resolveInitialRoute().view);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   if (shareText !== null) {
     return <ShareResult text={shareText} onClose={() => setShareText(null)} />;
   }
 
+  const userInitial = (user?.displayName || user?.email || "U").slice(0, 1).toUpperCase();
+
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#07070A]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between px-4 md:h-14 sm:px-5">
-          <button onClick={() => go("analyze")} className="flex items-center gap-2" aria-label="BaitLens home">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black"><Zap size={16} fill="currentColor" /></span>
+      <header
+        className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#07070A]/85 backdrop-blur-xl"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-2 px-4 md:h-14 sm:px-5">
+          <button type="button" onClick={() => go("landing")} className="flex shrink-0 items-center gap-2" aria-label="BaitLens home">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black">
+              <Zap size={16} fill="currentColor" />
+            </span>
             <span className="text-[16px] font-extrabold tracking-tight">BaitLens</span>
           </button>
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
-            {TABS.map(({ id, label }) => {
+
+          <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary">
+            {NAV_TABS.map(({ id, label }) => {
               const active = view === id;
               return (
-                <button key={id} onClick={() => go(id)} aria-current={active ? "page" : undefined}
-                  className={`rounded-full border px-4 py-2 text-[13px] font-semibold transition-colors ${active ? "tab-frosted" : "border-transparent text-white/55 hover:text-white"}`}>{label}</button>
+                <button
+                  type="button"
+                  key={id}
+                  onClick={() => go(id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors ${
+                    active ? "tab-frosted" : "border-transparent text-white/55 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
               );
             })}
           </nav>
+
+          <div className="flex items-center gap-2">
+            <BackendStatusPill />
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open command palette"
+              className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-white/70 hover:bg-white/[0.08] hover:text-white sm:flex"
+            >
+              <Command size={12} /> K
+            </button>
+
+            {user ? (
+              <div ref={userMenuRef} className="relative" data-testid="auth-user-menu">
+                <button
+                  type="button"
+                  onClick={() => setUserMenuOpen((o) => !o)}
+                  aria-expanded={userMenuOpen}
+                  className="flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] py-1 pl-1 pr-2.5 text-xs font-semibold text-[#F5F5F7]"
+                >
+                  {user.photoURL ? (
+                    <img src={user.photoURL} alt="" className="h-6 w-6 rounded-full object-cover" />
+                  ) : (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[11px] font-bold text-[#07070A]">
+                      {userInitial}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[100px] truncate sm:inline">
+                    {user.displayName || user.email || "Account"}
+                  </span>
+                </button>
+                {userMenuOpen && (
+                  <div className="glass-hero absolute right-0 top-full z-50 mt-2 w-48 space-y-1 p-1.5">
+                    <p className="truncate px-2.5 py-1 text-[11px] text-white/55">{user.email}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setLibraryOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-white/85 hover:bg-white/10"
+                    >
+                      <Bookmark size={13} /> Saved Library
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="auth-logout-btn"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        void logout();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/15"
+                    >
+                      <LogOut size={13} /> Log Out
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="auth-signin-btn"
+                onClick={openModal}
+                className="rounded-full border border-white/15 bg-[#F5F5F7] px-3 py-1.5 text-xs font-bold text-[#07070A] hover:opacity-90"
+              >
+                Sign In
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      <main key={view} className="pb-20 md:pb-10">
-        {view === "analyze" && <Analyze />}
+      <main key={view} className="pb-24 lg:pb-12">
+        {view === "landing" && <Landing go={go} />}
+        {view === "analyze" && <Analyze rescanUrl={rescanUrl} onClearRescan={() => setRescanUrl(null)} />}
         {view === "history" && <Batch />}
+        {view === "channels" && <Channels onRescanUrl={triggerRescan} />}
         {view === "benchmarks" && <Benchmarks />}
         {view === "report" && <Report go={go} />}
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#07070A]/90 backdrop-blur-xl md:hidden" aria-label="Primary mobile">
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#07070A]/90 backdrop-blur-xl lg:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        aria-label="Primary mobile"
+      >
         <div className="flex">
-          {TABS.map(({ id, mobileLabel, icon: Icon }) => {
+          {NAV_TABS.map(({ id, mobileLabel, icon: Icon }) => {
             const active = view === id;
             return (
-              <button key={id} onClick={() => go(id)} aria-label={mobileLabel} aria-current={active ? "page" : undefined}
-                className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${active ? "text-[#F5F5F7]" : "text-white/55"}`}>
-                <Icon size={20} />{mobileLabel}
+              <button
+                type="button"
+                key={id}
+                onClick={() => go(id)}
+                aria-label={mobileLabel}
+                aria-current={active ? "page" : undefined}
+                className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${
+                  active ? "text-[#F5F5F7]" : "text-white/55"
+                }`}
+              >
+                <Icon size={18} />
+                {mobileLabel}
               </button>
             );
           })}
         </div>
       </nav>
+
+      <AuthModal />
+      <SavedLibraryModal open={libraryOpen} onClose={() => setLibraryOpen(false)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} go={go} onQuickSample={triggerRescan} />
     </div>
   );
 }

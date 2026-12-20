@@ -1,47 +1,221 @@
-import type { AskResult, BatchResult, Evaluation, Overview, ScanRecord, ScanResult, SpoilerExample } from "../types";
+import type {
+  AskResult,
+  BatchResult,
+  ChannelsSummaryResponse,
+  CollectionName,
+  Evaluation,
+  HealthResponse,
+  Overview,
+  SavedScanItem,
+  SavedScansResponse,
+  ScanRecord,
+  ScanResult,
+  SpoilerExample,
+} from "../types";
 
-export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000";
+export const API_OVERRIDE_KEY = "baitlens_api_override";
+const DEFAULT_API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8019";
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, init);
-  if (!r.ok) { const t = await r.text(); throw new Error(`API ${r.status}: ${t.slice(0, 300)}`); }
-  return (await r.json()) as T;
+export function validateApiOverride(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return { ok: true, url: "" };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: "Enter a valid URL (https://… or http://localhost:8019)." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol === "https:") {
+    return { ok: true, url: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "") };
+  }
+  if (parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
+    return { ok: true, url: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "") };
+  }
+  return { ok: false, error: "Only https:// or http://localhost / http://127.0.0.1 URLs are allowed." };
 }
-const post = <T>(path: string, body: unknown) => req<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export function getApiBase(): string {
+  try {
+    const stored = typeof window !== "undefined" ? window.localStorage.getItem(API_OVERRIDE_KEY) : null;
+    if (stored) {
+      const check = validateApiOverride(stored);
+      if (check.ok && check.url) return check.url;
+    }
+  } catch {
+    // localStorage unavailable (private mode / SSR)
+  }
+  return DEFAULT_API_BASE.replace(/\/+$/, "");
+}
+
+export function setApiOverride(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+  const check = validateApiOverride(raw);
+  if (!check.ok) return check;
+  try {
+    if (!check.url) window.localStorage.removeItem(API_OVERRIDE_KEY);
+    else window.localStorage.setItem(API_OVERRIDE_KEY, check.url);
+  } catch {
+    return { ok: false, error: "Browser storage is unavailable." };
+  }
+  return check;
+}
+
+export function getApiOverride(): string {
+  try {
+    return window.localStorage.getItem(API_OVERRIDE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export const API_BASE = getApiBase();
+
+let authTokenGetter: (() => Promise<string | null>) | null = null;
+export function setAuthTokenGetter(fn: (() => Promise<string | null>) | null): void {
+  authTokenGetter = fn;
+}
+
+async function req<T>(path: string, init?: RequestInit, opts?: { auth?: boolean; timeoutMs?: number }): Promise<T> {
+  const ctl = new AbortController();
+  const timeoutMs = opts?.timeoutMs ?? 60_000;
+  const timer = window.setTimeout(() => ctl.abort(), timeoutMs);
+  const headers = new Headers(init?.headers);
+  if (opts?.auth && authTokenGetter) {
+    const token = await authTokenGetter();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+  }
+  try {
+    const r = await fetch(`${getApiBase()}${path}`, {
+      ...init,
+      headers,
+      signal: init?.signal ?? ctl.signal,
+    });
+    if (!r.ok) {
+      let detail = "";
+      const ct = r.headers.get("content-type") ?? "";
+      if (ct.includes("application/json")) {
+        try {
+          const body = (await r.json()) as { detail?: unknown };
+          detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? "");
+        } catch {
+          detail = "";
+        }
+      } else {
+        detail = (await r.text()).slice(0, 240);
+      }
+      throw new ApiError(r.status, detail || `Request failed with HTTP ${r.status}`);
+    }
+    return (await r.json()) as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Request timed out. Check that the BaitLens backend is running.");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(`API ${status}: ${message}`);
+    this.status = status;
+    this.name = "ApiError";
+  }
+}
+
+const post = <T>(path: string, body: unknown, opts?: { auth?: boolean; timeoutMs?: number }) =>
+  req<T>(
+    path,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    opts,
+  );
 
 export const api = {
+  health: () => req<HealthResponse>("/api/health", undefined, { timeoutMs: 5_000 }),
   overview: () => req<Overview>("/api/dashboard/overview"),
   benchmarks: () => req<Evaluation>("/api/models/benchmarks"),
   scans: (q = "") => req<{ scans: ScanRecord[]; count: number }>(`/api/scans?limit=200${q ? `&q=${encodeURIComponent(q)}` : ""}`),
-  deleteScan: (id: number) => req(`/api/scans/${id}`, { method: "DELETE" }),
-  scanText: (headline: string, body: string, channel: string, modelName?: string) => post<ScanResult>("/api/scan/text", { headline, body: body || undefined, channel, model_name: modelName }),
+  deleteScan: (id: number) => req<{ deleted: number }>(`/api/scans/${id}`, { method: "DELETE" }),
+  channelsSummary: (limit = 100) => req<ChannelsSummaryResponse>(`/api/channels/summary?limit=${limit}`),
+  scanText: (headline: string, body: string, channel: string, modelName?: string) =>
+    post<ScanResult>("/api/scan/text", { headline, body: body || undefined, channel, model_name: modelName }),
   scanUrl: (url: string) => post<ScanResult>("/api/scan/url", { url }),
-  scanYouTube: (payload: { url?: string; title?: string; description?: string; transcript?: string; thumbnail_base64?: string }) => post<ScanResult>("/api/scan/youtube", payload),
-  askYouTube: (payload: { video_id?: string; url?: string; question: string }) => post<AskResult>("/api/scan/youtube/ask", payload),
-  spoiler: (headline: string, body: string, url?: string) => post<ScanResult>("/api/spoiler", { headline: headline || undefined, body: body || undefined, url: url || undefined }),
+  scanYouTube: (payload: { url?: string; title?: string; description?: string; transcript?: string; thumbnail_base64?: string }) =>
+    post<ScanResult>("/api/scan/youtube", payload, { timeoutMs: 90_000 }),
+  askYouTube: (payload: { video_id?: string; url?: string; question: string }) =>
+    post<AskResult>("/api/scan/youtube/ask", payload),
+  spoiler: (headline: string, body: string, url?: string) =>
+    post<ScanResult>("/api/spoiler", { headline: headline || undefined, body: body || undefined, url: url || undefined }),
   spoilerExamples: () => req<{ examples: SpoilerExample[] }>("/api/spoiler/examples"),
   demoHeadlines: () => req<{ headlines: string[] }>("/api/demo/headlines"),
   batchDemo: () => post<BatchResult>("/api/scan/batch/demo", {}),
-  batchFile: async (file: File) => { const fd = new FormData(); fd.append("file", file); return req<BatchResult>("/api/scan/batch", { method: "POST", body: fd }); },
+  batchFile: async (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<BatchResult>("/api/scan/batch", { method: "POST", body: fd });
+  },
   reportPreview: () => req<{ markdown: string; evaluation: Evaluation }>("/api/research/report-preview"),
-  reportUrl: (fmt: string) => `${API_BASE}/api/research/export-report?fmt=${fmt}`,
+  reportUrl: (fmt: string) => `${getApiBase()}/api/research/export-report?fmt=${encodeURIComponent(fmt)}`,
+  savedList: () => req<SavedScansResponse>("/api/me/saved", undefined, { auth: true }),
+  savedCreate: (body: {
+    scan_id?: number | null;
+    collection: CollectionName;
+    headline: string;
+    source: string;
+    channel: string;
+    risk_score: number;
+    verdict: string;
+    payload: Record<string, unknown>;
+  }) => post<SavedScanItem>("/api/me/saved", body, { auth: true }),
+  savedDelete: (id: number | string) => req<{ deleted: number }>(`/api/me/saved/${id}`, { method: "DELETE" }, { auth: true }),
 };
 
-export function downloadText(name: string, text: string, mime = "text/plain") {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+export function safeExternalUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const p = new URL(raw).protocol;
+    return p === "https:" || p === "http:" ? raw : null;
+  } catch {
+    return null;
+  }
 }
-export function downloadSvgAsPng(containerId: string, name: string) {
-  const svg = document.querySelector(`#${containerId} svg`);
-  if (!svg) return;
+
+export function downloadText(name: string, text: string, mime = "text/plain"): void {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export function downloadSvgAsPng(containerId: string, name: string): boolean {
+  const svg = document.querySelector(`#${containerId} svg.recharts-surface`) ?? document.querySelector(`#${containerId} svg:not(.lucide)`);
+  if (!svg) return false;
+  const rect = svg.getBoundingClientRect();
   const xml = new XMLSerializer().serializeToString(svg);
   const img = new Image();
   img.onload = () => {
-    const c = document.createElement("canvas"); c.width = img.width * 2; c.height = img.height * 2;
-    const ctx = c.getContext("2d"); if (!ctx) return;
-    ctx.fillStyle = "#10111a"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
-    const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = name; a.click();
+    const w = Math.max(1, img.width || rect.width || 640);
+    const h = Math.max(1, img.height || rect.height || 320);
+    const c = document.createElement("canvas");
+    c.width = w * 2;
+    c.height = h * 2;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#101014";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const a = document.createElement("a");
+    a.href = c.toDataURL("image/png");
+    a.download = name;
+    a.click();
+  };
+  img.onerror = () => {
+    // Non-fatal export failure; caller may fall back to CSV/JSON.
   };
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+  return true;
 }

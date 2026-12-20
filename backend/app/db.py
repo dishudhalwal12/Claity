@@ -44,6 +44,21 @@ class ScanRecord(Base):
     extra: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
+
+class UserSavedScan(Base):
+    __tablename__ = "user_saved_scans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    uid: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    scan_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    collection: Mapped[str] = mapped_column(String(64), default="Watch Later", index=True)
+    headline: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(255), default="")
+    channel: Mapped[str] = mapped_column(String(32), default="youtube")
+    risk_score: Mapped[int] = mapped_column(Integer, default=0)
+    verdict: Mapped[str] = mapped_column(String(32), default="")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
 

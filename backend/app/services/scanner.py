@@ -9,7 +9,7 @@ from ..ml.predictor import predict_one
 from ..ml.explainer import explain, resolve_neutral_rewrite
 from ..ml.spoiler import alignment_and_spoiler
 from .llm_enhancer import enhance_spoiler, llm_enabled, build_ai_audit
-from ..transparency import record_error
+from ..transparency import record_error, current_errors
 
 
 def _maybe_qa(headline: str, body: str, top_texts: list[str]) -> dict | None:
@@ -25,7 +25,8 @@ def _maybe_qa(headline: str, body: str, top_texts: list[str]) -> dict | None:
         return None
     if is_full() and not qa_spoiler.available():
         detail = qa_spoiler._state.get("error") or "SQuAD2 QA unavailable in full profile"
-        record_error("qa", f"SQuAD2 QA unavailable in full profile: {detail}")
+        if not any(en.get("component") == "qa" for en in (current_errors() or [])):
+            record_error("qa", f"SQuAD2 QA unavailable in full profile: {detail}")
         raise RuntimeError(f"[BAITLENS ERROR] qa: SQuAD2 QA unavailable in full profile: {detail}")
     question = qa_spoiler.build_question(headline)
     # qa_spoiler.extract_answer already enforces confidence >= 0.15.
@@ -67,8 +68,8 @@ def align_and_spoil(headline: str, body: str, segments: list[dict] | None = None
                 al["alignment_label"] = "SBERT error (full profile)"
         except RuntimeError:
             raise
-        except Exception:
-            pass
+        except Exception as e:
+            record_error("sbert", f"SBERT profile check failed: {type(e).__name__}: {e}")
     if sem:
         al["alignment_score"] = sem["alignment_score"]
         al["alignment_label"] = sem["alignment_label"]
@@ -81,7 +82,8 @@ def align_and_spoil(headline: str, body: str, segments: list[dict] | None = None
     try:
         qa = _maybe_qa(headline, body, top_texts)
     except Exception as e:
-        record_error("qa", f"SQuAD2 QA crash: {type(e).__name__}: {e}")
+        if not any(en.get("component") == "qa" for en in (current_errors() or [])):
+            record_error("qa", f"SQuAD2 QA crash: {type(e).__name__}: {e}")
         qa = None
         al["qa_spoiler"] = {"span": "", "confidence": 0.0, "sentence": "", "source": "error"}
     if qa:
@@ -150,9 +152,9 @@ def scan_headline(headline: str, body: str | None = None, model_name: str | None
         result["neutral_rewrite"] = resolve_neutral_rewrite(headline, result.get("neutral_rewrite"), ai_title=_audit.get("neutral_title") if isinstance(_audit, dict) else None)
     else:
         result.update({"alignment_score": None, "spoiler_type": None, "spoiler_answer": "", "top_sentences": [], "sentence_scores": [],
-                       "alignment_source": "TF-IDF", "qa_spoiler": None})
+                       "alignment_source": None, "qa_spoiler": None})
     conf = pred.get("confidence_f1")
-    result["model_confidence_f1"] = round(float(conf), 4) if conf else 0.93
+    result["model_confidence_f1"] = round(float(conf), 4) if conf else None
     result["errors"] = list(current_errors() or [])
     result.setdefault("llm_error", None)
     return result

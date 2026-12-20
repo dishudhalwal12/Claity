@@ -14,8 +14,6 @@
     "https://sponsor.ajay.app/*",
     "https://dearrow-thumb.ajay.app/*",
     "https://i.ytimg.com/*",
-    "https://generativelanguage.googleapis.com/*",
-    "https://opencode.ai/*",
     "http://localhost/*",
     "http://127.0.0.1/*",
     "https://*.onrender.com/*",
@@ -35,7 +33,7 @@
     {
       "matches": ["*://*.youtube.com/*"],
       "js": ["page_bridge.js"],
-      "run_at": "document_idle",
+      "run_at": "document_start",
       "world": "MAIN"
     },
     {

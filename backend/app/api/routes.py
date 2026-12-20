@@ -1,52 +1,104 @@
 """Thin API routers — orchestration only; services do the work."""
 from __future__ import annotations
-import base64, copy, csv, io, os, re, threading, time
-from collections import OrderedDict, deque
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+import base64, copy, csv, io, re, threading, time
+from collections import OrderedDict
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy.orm import Session
 from ..db import ScanRecord, get_session
-from ..schemas import AskRequest, FeedScanRequest, ScanTextRequest, ScanUrlRequest, SpoilerRequest, YouTubeRequest
+from ..schemas import (
+    AskRequest,
+    ChannelsSummaryResponse,
+    ChannelSummaryItem,
+    ChannelVideoItem,
+    FeedScanRequest,
+    ScanTextRequest,
+    ScanUrlRequest,
+    SpoilerRequest,
+    YouTubeRequest,
+)
 from ..services.scanner import scan_headline, align_and_spoil, _apply_ai_audit
 from ..services.llm_enhancer import llm_enabled, _resolve_config
 from ..services.url_analyzer import fetch_article
-from ..services.youtube_analyzer import extract_video_id, fetch_oembed, fetch_oembed_cached, canonical_thumbnail_url, resolve_thumbnail_url, fetch_thumbnail_visual, fetch_transcript_cached, fetch_transcript_segments_cached, peek_transcript_segments, analyze_thumbnail_bytes, multimodal_score, thumbnail_metrics, format_timestamp, viewer_action, cache_browser_segments, cache_segments, whisper_transcript_segments, _flatten_segments
+from ..services.youtube_analyzer import (
+    extract_video_id,
+    fetch_oembed_cached,
+    canonical_thumbnail_url,
+    resolve_thumbnail_url,
+    fetch_thumbnail_visual,
+    fetch_transcript_cached,
+    fetch_transcript_segments_cached,
+    peek_transcript_segments,
+    analyze_thumbnail_bytes,
+    multimodal_score,
+    format_timestamp,
+    viewer_action,
+    cache_browser_segments,
+    cache_segments,
+    whisper_transcript_segments,
+    _flatten_segments,
+)
 from ..services.community_signals import gather_community_signals
+from ..services.rate_limit import RATE_BUCKETS, rate_limiter
+from ..services import academic_export
 from ..ml.explainer import resolve_neutral_rewrite, neutral_rewrite as _regex_neutral_rewrite
-from ..transparency import begin_errors, current_errors, record_error, run_with_errors
+from ..ml.predictor import predict_batch_classical, get_evaluation
+from ..ml.dataset import build_spoiler_pairs
+from ..ml.features import extract_features
+from ..transparency import begin_errors, current_errors, record_error, redact, run_with_errors
 
-# --- lightweight per-IP rate limits, bucketed by endpoint class (Phase 5) ---
-# _RATE_LIMIT_PER_MINUTE kept as the legacy name for the scan bucket so existing
-# tests/callers referencing it keep working; buckets enforce independently.
-_RATE_LIMIT_PER_MINUTE = 60
-_BUCKET_LIMITS = {"scan": 60, "ask": 120, "feed": 180}
-_rate_hits: dict[tuple[str, str], deque] = {}
-
-def _rate_limit_enabled() -> bool:
-    return os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+# --- lightweight per-IP rate limits, bucketed by endpoint class ---
+_RATE_LIMIT_PER_MINUTE = RATE_BUCKETS["scan"]
+_BUCKET_LIMITS = RATE_BUCKETS
+_rate_hits = rate_limiter._hits  # shared dict reference for test teardown compatibility
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+YOUTUBE_SHARE_BASE = "https://youtu.be"
 
 # --- full-scan response cache (15-min TTL, 200-entry LRU) ---
-# Keyed by (video_id, has_llm_config, resolved provider:model, has_custom_overrides)
-# so a web-app scan and a later extension-sticker scan of the same video hit in <50ms.
+# Keyed by (video_id, llm_key, overrides) ONLY for requests without per-request
+# llm_config secrets/base_url; responses with errors are never cached.
 _SCAN_CACHE: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 _SCAN_CACHE_LOCK = threading.Lock()
 _SCAN_CACHE_TTL = 900.0
 _SCAN_CACHE_MAX = 200
 
 
-def _scan_cache_key(req: YouTubeRequest, vid: str):
+def _csv_safe(val: object) -> str:
+    """Neutralize spreadsheet formula injection (CWE-1236) in CSV exports."""
+    s = str(val if val is not None else "")
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
+def _scan_cache_key(req: YouTubeRequest, vid: str) -> tuple | None:
+    # Never cache per-request credentials/overrides across users.
+    has_per_request_llm = bool(
+        req.llm_config
+        and (
+            req.llm_config.api_key
+            or req.llm_config.base_url
+            or req.llm_config.model
+            or (req.llm_config.provider and req.llm_config.provider != "auto")
+        )
+    )
+    if has_per_request_llm:
+        return None
     try:
         cfg = _resolve_config(req.llm_config)
         llm_key = f"{cfg['provider']}:{cfg['model']}" if cfg else "none"
     except Exception:
         llm_key = "unresolved"
-    has_llm = bool(req.llm_config and (req.llm_config.api_key or req.llm_config.base_url or req.llm_config.model))
-    overrides = (bool(req.transcript_segments), bool(req.description),
-                 bool(req.thumbnail_base64), bool(req.title))
-    return (vid, has_llm, llm_key, overrides)
+    overrides = (
+        bool(req.transcript_segments),
+        bool(req.description),
+        bool(req.thumbnail_base64),
+        bool(req.title),
+    )
+    return (vid, False, llm_key, overrides)
 
 
-def _scan_cache_get(key):
+def _scan_cache_get(key: tuple | None) -> dict | None:
     if key is None:
         return None
     with _SCAN_CACHE_LOCK:
@@ -54,18 +106,21 @@ def _scan_cache_get(key):
         if not hit:
             return None
         ts, val = hit
-        if time.time() - ts > _SCAN_CACHE_TTL:
+        if time.monotonic() - ts > _SCAN_CACHE_TTL:
             _SCAN_CACHE.pop(key, None)
             return None
         _SCAN_CACHE.move_to_end(key)
         return copy.deepcopy(val)
 
 
-def _scan_cache_put(key, val) -> None:
+def _scan_cache_put(key: tuple | None, val: dict) -> None:
     if key is None:
         return
+    # Never cache partial/errored scans so transient failures cannot poison later users.
+    if val.get("llm_error") or val.get("errors"):
+        return
     with _SCAN_CACHE_LOCK:
-        _SCAN_CACHE[key] = (time.time(), copy.deepcopy(val))
+        _SCAN_CACHE[key] = (time.monotonic(), copy.deepcopy(val))
         _SCAN_CACHE.move_to_end(key)
         while len(_SCAN_CACHE) > _SCAN_CACHE_MAX:
             _SCAN_CACHE.popitem(last=False)
@@ -77,7 +132,7 @@ def _scan_cache_evict_vid(vid: str) -> None:
             _SCAN_CACHE.pop(k, None)
 
 
-def _force_whisper_fetch(vid: str):
+def _force_whisper_fetch(vid: str) -> tuple[str, str]:
     """Explicit on-demand Whisper (force_whisper): bypass caption cache,
     transcribe audio, populate the 1h transcript cache. Loud on failure."""
     segs, st = whisper_transcript_segments(vid)
@@ -87,32 +142,26 @@ def _force_whisper_fetch(vid: str):
 
 
 def _check_bucket(request: Request, bucket: str) -> None:
-    if not _rate_limit_enabled():
-        return
-    limit = _BUCKET_LIMITS.get(bucket, _RATE_LIMIT_PER_MINUTE)
     ip = request.client.host if request.client else "unknown"
-    now = time.time()
-    dq = _rate_hits.setdefault((bucket, ip), deque())
-    while dq and dq[0] < now - 60:
-        dq.popleft()
-    if len(dq) >= limit:
-        raise HTTPException(429, f"Rate limit exceeded: {limit} requests/minute per IP")
-    dq.append(now)
+    rate_limiter.check(ip, bucket)
+
 
 def rate_limit(request: Request) -> None:
     """Scan bucket (legacy entry point used by scan/text|url|youtube|batch)."""
     _check_bucket(request, "scan")
 
+
 def rate_limit_ask(request: Request) -> None:
     _check_bucket(request, "ask")
 
+
 def rate_limit_feed(request: Request) -> None:
     _check_bucket(request, "feed")
-from ..ml.predictor import predict_one, predict_batch_classical, get_evaluation
-from ..ml.spoiler import alignment_and_spoiler
-from ..ml.dataset import build_spoiler_pairs
-from ..services import academic_export
-from ..ml.features import extract_features
+
+
+def rate_limit_read(request: Request) -> None:
+    _check_bucket(request, "read")
+
 
 router = APIRouter(prefix="/api")
 
@@ -125,10 +174,6 @@ def _save(db: Session, result: dict, headline: str, source: str, channel: str, e
     db.add(rec); db.commit(); db.refresh(rec)
     result["scan_id"]=rec.id; result["created_at"]=rec.created_at.isoformat() if rec.created_at else None
     return result
-
-def _align_score(headline: str, body: str) -> float:
-    if not body: return 100.0
-    return alignment_and_spoiler(headline, body)["alignment_score"]
 
 def _align_block(headline: str, body: str, segments: list[dict] | None = None) -> dict:
     """Full alignment block (TF-IDF base, SBERT/QA upgrades in full profile).
@@ -144,7 +189,13 @@ def _verdict_from_score(score: float) -> str:
     return "Clickbait" if score >= 65 else ("Borderline" if score >= 40 else "Legitimate")
 
 
-def _multimodal_explanation(mm: dict, title_risk: int) -> str:
+def _multimodal_explanation(mm: dict, title_risk: int, has_evidence: bool = True) -> str:
+    if not has_evidence:
+        vis = float(mm.get("thumbnail_exaggeration") or 0)
+        return (
+            f"Unverified (packaging only): no transcript or description available to verify claims. "
+            f"Title bait scores {int(title_risk)}% and thumbnail exaggeration scores {vis:.0f}%."
+        )
     contribs = {
         "title bait": 0.55 * float(mm.get("title_bait") or 0),
         "thumbnail exaggeration": 0.30 * float(mm.get("thumbnail_exaggeration") or 0),
@@ -191,7 +242,7 @@ def build_delivery_card(result: dict) -> dict:
             "promise": f"Title claims: {result.get('headline') or ''}",
             "delivery": "No transcript or description was captured yet. Click Transcribe Audio (Whisper) to verify claims.",
             "gap_score": None,
-            "padding_score": int(round(float((result.get("slop") or {}).get("slop_padding_score") or 0))),
+            "padding_score": None,
             "ai_slop_score_10": None,
             "ai_slop_label": "Needs transcript",
             "verdict_short": "Unverified — No Captions",
@@ -329,7 +380,7 @@ def _apply_multimodal(result: dict, pred_r: dict, visual: dict, al: dict, title:
     result["probability"] = round(overall / 100.0, 4)
     result["verdict"] = _verdict_from_score(overall) if has_evidence else "Unverified"
     result["multimodal"] = mm
-    result["explanation"] = _multimodal_explanation(mm, pred_r["risk_score"])
+    result["explanation"] = _multimodal_explanation(mm, pred_r["risk_score"], has_evidence=has_evidence)
     # Duration: transcript end wins ONLY for full-length caption sources
     # (never a Whisper-truncated clip — that produced "Payoff at 99%").
     if duration_sec is None and segments and result.get("transcript_status") in {"ok", "captions_translated", "browser_captions"}:
@@ -390,8 +441,8 @@ def scan_url(req: ScanUrlRequest, db: Session = Depends(get_session), _rl: None 
     if _host == "youtu.be" or _host == "youtube.com" or _host.endswith(".youtube.com"):
         raise HTTPException(400, "YouTube URLs belong in the YouTube Lab — use POST /api/scan/youtube")
     try: art = fetch_article(req.url)
-    except ValueError as e: raise HTTPException(400, str(e))
-    except Exception as e: raise HTTPException(502, f"Fetch failed: {e}")
+    except ValueError as e: raise HTTPException(400, redact(str(e)))
+    except Exception as e: raise HTTPException(502, redact(f"Fetch failed: {type(e).__name__}: {e}"))
     headline = art["title"] or req.url
     r = scan_headline(headline, art["body"], None)
     r["article"]={"url":art["url"],"description":art["description"],"image":art["image"],"paragraph_count":len(art["paragraphs"])}
@@ -449,8 +500,12 @@ def scan_youtube(req: YouTubeRequest, db: Session = Depends(get_session), _rl: N
     if req.thumbnail_base64:
         try:
             thumb_bytes = base64.b64decode(req.thumbnail_base64.split(",")[-1])
+            if len(thumb_bytes) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, f"Thumbnail exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
             visual = analyze_thumbnail_bytes(thumb_bytes); thumbnail_source = "upload"
-        except Exception as e: raise HTTPException(400, f"Invalid thumbnail image: {e}")
+        except HTTPException:
+            raise
+        except Exception as e: raise HTTPException(400, redact(f"Invalid thumbnail image: {type(e).__name__}: {e}"))
     desc = req.description or ""; supplied_transcript = req.transcript or ""
     transcript_text = fetched_transcript or supplied_transcript
     al = _align_block(title, fetched_transcript or desc or supplied_transcript, segments or None)
@@ -507,16 +562,18 @@ def scan_youtube(req: YouTubeRequest, db: Session = Depends(get_session), _rl: N
             signals = {"community_branding": None, "timeline_segments": None, "channel_track_record": None}
         _signals_ex.shutdown(wait=False)
     result = _apply_multimodal(result, pred_r, visual, al, title, vid or "", segments or None, duration_sec, signals, transcript_text)
-    saved = _save(db, result, title, req.url or author, "youtube", {"multimodal":result["multimodal"],"visual":visual,"thumbnail_source":thumbnail_source,"transcript_status":transcript_status,"transcript_char_count":len(transcript_text),"payoff_timestamp_sec":result.get("payoff_timestamp_sec"),"slop":result.get("slop"),"viewer_action":result.get("viewer_action"),"community_branding":result.get("community_branding"),"channel_track_record":result.get("channel_track_record")})
+    saved = _save(db, result, title, req.url or author, "youtube", {"author": author, "author_url": author_url, "multimodal":result["multimodal"],"visual":visual,"thumbnail_source":thumbnail_source,"transcript_status":transcript_status,"transcript_char_count":len(transcript_text),"payoff_timestamp_sec":result.get("payoff_timestamp_sec"),"slop":result.get("slop"),"viewer_action":result.get("viewer_action"),"community_branding":result.get("community_branding"),"channel_track_record":result.get("channel_track_record"),"evidence_status":result.get("evidence_status")})
     _scan_cache_put(_cache_key, saved)
     return saved
 
 @router.post("/scan/youtube-upload")
 async def scan_youtube_upload(file: UploadFile = File(...), title: str = "", description: str = "", db: Session = Depends(get_session), _rl: None = Depends(rate_limit)):
     begin_errors()
-    data = await file.read()
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"Image exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
     try: visual = analyze_thumbnail_bytes(data)
-    except Exception as e: raise HTTPException(400, f"Invalid image: {e}")
+    except Exception as e: raise HTTPException(400, redact(f"Invalid image: {type(e).__name__}: {e}"))
     t = title or file.filename or "Uploaded thumbnail"
     pred_r = scan_headline(t, None, None)
     al = _align_block(t, description)
@@ -696,22 +753,7 @@ def scan_youtube_ask(req: AskRequest, _rl: None = Depends(rate_limit_ask)):
         sents = split_sentences(texts[best_i])
         answer = sents[0] if sents else texts[best_i][:280]
     provider_used = None; model_used = None
-    if llm_enabled(req.llm_config) and answer:
-        from ..services.llm_enhancer import _enhance_with_meta
-        polished, provider_used, model_used, llm_err = _enhance_with_meta(
-            f"Answer the question in one crisp factual sentence using only this evidence. Question: {question}\nEvidence: {answer}",
-            max_tokens=120, llm_config=req.llm_config)
-        if llm_err:
-            ts_err = float(chunks[answer_idx]["start_sec"])
-            return _resp(source="ai_error", llm_error=llm_err,
-                         confidence=round(float(confidence), 4),
-                         timestamp_sec=ts_err, timestamp_label=format_timestamp(ts_err),
-                         jump_url=f"https://youtu.be/{vid}?t={int(ts_err)}",
-                         evidence_excerpt=texts[answer_idx][:280],
-                         provider_used=provider_used, model_used=model_used)
-        if polished and polished.strip():
-            answer = polished.strip(); source = "ai_polished"
-    if desc_only and source != "ai_polished":
+    if desc_only:
         source = "description_only"
     ts = float(chunks[answer_idx]["start_sec"])
     return _resp(
@@ -726,7 +768,8 @@ def spoiler(req: SpoilerRequest, db: Session = Depends(get_session), _rl: None =
     headline, body = req.headline or "", req.body or ""
     if req.url:
         try: art=fetch_article(req.url)
-        except ValueError as e: raise HTTPException(400,str(e))
+        except ValueError as e: raise HTTPException(400, redact(str(e)))
+        except Exception as e: raise HTTPException(502, redact(f"Fetch failed: {type(e).__name__}: {e}"))
         headline = headline or art["title"]; body = body or art["body"]
     if not headline or not body: raise HTTPException(400,"headline and body (or url) are required")
     al = align_and_spoil(headline, body)
@@ -770,12 +813,14 @@ def demo_headlines(): return {"headlines":DEMO}
 @router.post("/scan/batch")
 async def scan_batch(file: UploadFile | None = File(None), db: Session = Depends(get_session), _rl: None = Depends(rate_limit)):
     if file is None: raise HTTPException(400,"CSV file required")
-    raw=(await file.read()).decode("utf-8","ignore")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"CSV file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+    raw = data.decode("utf-8","ignore")
     return _batch_from_csv(raw, db)
 
 @router.post("/scan/batch/demo")
 def scan_batch_demo(db: Session = Depends(get_session), _rl: None = Depends(rate_limit)):
-    lines="headline,source\n"+"\n".join([f'"{h.replace(chr(34),chr(39))}",demo' for h in DEMO*3])[:0]  # placeholder replaced below
     buf=io.StringIO(); w=csv.writer(buf); w.writerow(["headline","source"])
     for h in DEMO: w.writerow([h,"demo"])
     return _batch_from_csv(buf.getvalue(), db)
@@ -801,11 +846,11 @@ def _batch_from_csv(raw: str, db: Session) -> dict:
       "clickbait":sum(1 for r in rows if r["verdict"]=="Clickbait"),"borderline":sum(1 for r in rows if r["verdict"]=="Borderline"),
       "legitimate":sum(1 for r in rows if r["verdict"]=="Legitimate"),"worst":scores[:5]}
     buf=io.StringIO(); w=csv.writer(buf); w.writerow(["headline","source","risk_score","verdict","probability","tactic","baitness","curiosity_gap","sensationalism","informativeness"])
-    for r in rows: w.writerow([r["headline"],r["source"],r["risk_score"],r["verdict"],r["probability"],r["tactic"],r["subscores"]["baitness"],r["subscores"]["curiosity_gap"],r["subscores"]["sensationalism"],r["subscores"]["informativeness"]])
+    for r in rows: w.writerow([_csv_safe(r["headline"]),_csv_safe(r["source"]),r["risk_score"],_csv_safe(r["verdict"]),r["probability"],_csv_safe(r["tactic"]),r["subscores"]["baitness"],r["subscores"]["curiosity_gap"],r["subscores"]["sensationalism"],r["subscores"]["informativeness"]])
     return {"stats":stats,"rows":rows,"scored_csv":buf.getvalue()}
 
 @router.get("/scans")
-def list_scans(channel: str | None = None, q: str | None = None, limit: int = 200, db: Session = Depends(get_session)):
+def list_scans(channel: str | None = None, q: str | None = None, limit: int = Query(default=200, ge=1, le=500), db: Session = Depends(get_session), _rl: None = Depends(rate_limit_read)):
     query=db.query(ScanRecord).order_by(ScanRecord.id.desc())
     if channel: query=query.filter(ScanRecord.channel==channel)
     if q: query=query.filter(ScanRecord.headline.contains(q))
@@ -813,10 +858,113 @@ def list_scans(channel: str | None = None, q: str | None = None, limit: int = 20
     return {"scans":[ _rec(r) for r in items ], "count":len(items)}
 
 @router.delete("/scans/{scan_id}")
-def delete_scan(scan_id: int, db: Session = Depends(get_session)):
+def delete_scan(scan_id: int, db: Session = Depends(get_session), _rl: None = Depends(rate_limit_read)):
     rec=db.query(ScanRecord).filter(ScanRecord.id==scan_id).first()
     if not rec: raise HTTPException(404,"Scan not found")
     db.delete(rec); db.commit(); return {"deleted":scan_id}
+
+
+def _credibility_grade(avg_risk: float, clickbait_rate: float) -> str:
+    """Deterministic A-F grade from composite score = 0.65 * avg_risk + 0.35 * (clickbait_rate * 100)."""
+    composite = 0.65 * avg_risk + 0.35 * (clickbait_rate * 100.0)
+    if composite < 25:
+        return "A"
+    if composite < 40:
+        return "B"
+    if composite < 55:
+        return "C"
+    if composite < 70:
+        return "D"
+    return "F"
+
+
+@router.get("/channels/summary", response_model=ChannelsSummaryResponse)
+def channels_summary(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_session),
+    _rl: None = Depends(rate_limit_read),
+) -> ChannelsSummaryResponse:
+    """Aggregate scanned videos/headlines by creator/source with deterministic A-F credibility grade."""
+    recs = db.query(ScanRecord).order_by(ScanRecord.id.desc()).limit(2000).all()
+    grouped: dict[str, dict] = {}
+    for r in recs:
+        extra = r.extra if isinstance(r.extra, dict) else {}
+        ctr = extra.get("channel_track_record") if isinstance(extra.get("channel_track_record"), dict) else {}
+        name = (extra.get("author") or ctr.get("channel_name") or "").strip()
+        if not name:
+            src = (r.source or "").strip()
+            if src and not src.startswith(("http://", "https://")):
+                name = src
+            elif r.channel == "youtube":
+                name = "Unknown YouTube Channel"
+            else:
+                name = src or f"{r.channel.title()} Feed"
+        key = name.lower()
+        bucket = grouped.get(key)
+        if bucket is None:
+            bucket = {
+                "channel_name": name,
+                "channel_url": extra.get("author_url") or None,
+                "videos": [],
+                "risks": [],
+                "slops": [],
+                "clickbait": 0,
+                "last_scanned_at": r.created_at.isoformat() if r.created_at else "",
+            }
+            grouped[key] = bucket
+        if not bucket["channel_url"] and extra.get("author_url"):
+            bucket["channel_url"] = extra.get("author_url")
+        bucket["risks"].append(int(r.risk_score or 0))
+        if r.verdict == "Clickbait":
+            bucket["clickbait"] += 1
+        slop = extra.get("slop") if isinstance(extra.get("slop"), dict) else {}
+        slop_raw = slop.get("slop_padding_score")
+        ev_status = extra.get("evidence_status")
+        slop_10: float | None = None
+        if ev_status != "packaging_only" and slop_raw is not None:
+            slop_10 = round(max(1.0, min(10.0, float(slop_raw) / 10.0)), 1)
+            bucket["slops"].append(slop_10)
+        if len(bucket["videos"]) < 8:
+            bucket["videos"].append(
+                ChannelVideoItem(
+                    id=r.id,
+                    headline=r.headline,
+                    source=r.source or "",
+                    risk_score=int(r.risk_score or 0),
+                    verdict=r.verdict or "",
+                    ai_slop_score_10=slop_10,
+                    evidence_status=ev_status,
+                    created_at=r.created_at.isoformat() if r.created_at else "",
+                )
+            )
+    items: list[ChannelSummaryItem] = []
+    for b in grouped.values():
+        n = len(b["risks"])
+        avg_risk = round(sum(b["risks"]) / n, 1) if n else 0.0
+        cb_rate = round(b["clickbait"] / n, 4) if n else 0.0
+        avg_slop = round(sum(b["slops"]) / len(b["slops"]), 1) if b["slops"] else None
+        items.append(
+            ChannelSummaryItem(
+                channel_name=b["channel_name"],
+                channel_url=b["channel_url"],
+                videos_scanned=n,
+                avg_risk_score=avg_risk,
+                clickbait_count=b["clickbait"],
+                clickbait_rate=cb_rate,
+                avg_slop_score=avg_slop,
+                credibility_grade=_credibility_grade(avg_risk, cb_rate),
+                last_scanned_at=b["last_scanned_at"],
+                recent_videos=b["videos"],
+            )
+        )
+    items.sort(key=lambda x: (-x.videos_scanned, -x.avg_risk_score, x.channel_name.lower()))
+    sliced = items[:limit]
+    return ChannelsSummaryResponse(
+        channels=sliced,
+        total_channels=len(items),
+        total_videos=sum(x.videos_scanned for x in items),
+        grading_formula="Composite = 0.65 * avg_risk_score + 0.35 * (clickbait_rate * 100); A < 25, B < 40, C < 55, D < 70, F >= 70",
+    )
 
 @router.get("/dashboard/overview")
 def overview(db: Session = Depends(get_session)):

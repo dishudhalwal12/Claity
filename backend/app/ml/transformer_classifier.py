@@ -41,12 +41,12 @@ def _load() -> bool:
             return _state["ok"]
         _state["tried"] = True
         try:
-            import torch
-            from transformers import AutoModelForSequenceClassification, AutoTokenizer
             from .model_profile import is_full
             if not is_full():
                 _state["error"] = "lite profile"
                 return False
+            import torch
+            from transformers import AutoModelForSequenceClassification, AutoTokenizer
             tok = AutoTokenizer.from_pretrained(MODEL_NAME)
             model = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME)
             device = "mps" if torch.backends.mps.is_available() else "cpu"

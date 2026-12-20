@@ -16,22 +16,26 @@
 
   function recordTimedtext(url) {
     try {
-      if (!url || typeof url !== "string") return;
-      if (!url.includes("/api/timedtext")) return;
-      const u = new URL(url, location.href);
+      const raw = url instanceof URL ? url.href : url;
+      if (!raw || typeof raw !== "string") return;
+      if (!raw.includes("/api/timedtext")) return;
+      const u = new URL(raw, location.href);
       const v = u.searchParams.get("v");
-      if (v) timedtextUrls.set(v, url);
-    } catch (e) { /* ignore */ }
+      if (v) timedtextUrls.set(v, raw);
+    } catch (e) { console.warn("[BaitLens] timedtext URL parse failed:", (e && e.message) || e); }
   }
 
   const origFetch = window.fetch;
   window.fetch = function (...args) {
-    try { recordTimedtext(typeof args[0] === "string" ? args[0] : args[0] && args[0].url); } catch (e) { /* ignore */ }
+    try {
+      const arg0 = args[0];
+      recordTimedtext(typeof arg0 === "string" ? arg0 : (arg0 instanceof URL ? arg0.href : arg0 && arg0.url));
+    } catch (e) { console.warn("[BaitLens] fetch intercept failed:", (e && e.message) || e); }
     return origFetch.apply(this, args);
   };
   const origOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
-    try { recordTimedtext(url); } catch (e) { /* ignore */ }
+    try { recordTimedtext(url); } catch (e) { console.warn("[BaitLens] XHR intercept failed:", (e && e.message) || e); }
     return origOpen.apply(this, arguments);
   };
 
@@ -40,7 +44,7 @@
       const player = document.querySelector("#movie_player");
       const live = player && player.getPlayerResponse && player.getPlayerResponse();
       if (live && live.videoDetails) return live;
-    } catch (e) { /* ignore */ }
+    } catch (e) { console.warn("[BaitLens] getPlayerResponse failed:", (e && e.message) || e); }
     return window.ytInitialPlayerResponse || {};
   }
 
@@ -121,13 +125,16 @@
           if (t) segments.push({ text: t, start: parseFloat(n.getAttribute("start") || "0") || 0, duration: parseFloat(n.getAttribute("dur") || "0") || 0 });
         });
         if (segments.length) return { segments };
-      } catch (e2) { /* fall through */ }
+      } catch (e2) {
+        console.warn("[BaitLens] XML timedtext parse failed:", (e2 && e2.message) || e2);
+      }
       return { empty: true, segments: [] };
     }
   }
 
   async function extractCaptions() {
-    const videoId = new URLSearchParams(location.search).get("v") || "";
+    const m = String(location.href || "").match(/[?&]v=([\w-]{11})/) || String(location.href || "").match(/\/(?:shorts|live)\/([\w-]{11})/);
+    const videoId = m ? m[1] : "";
     const meta = extractMeta();
     // 1) Intercepted signed timedtext URL for this video (best: PO token intact).
     const liveUrl = timedtextUrls.get(videoId);
@@ -156,12 +163,16 @@
     const needsTranslate = !lang.startsWith("en");
     const sep = track.baseUrl.includes("?") ? "&" : "?";
     const url = track.baseUrl + sep + (needsTranslate ? "tlang=en&" : "") + "fmt=json3";
-    const r = await fetchSegments(url);
-    if (r.empty || !r.segments.length) {
-      return { ok: false, reason: "empty_timedtext_response", videoId, captionSource: picked.source, ...meta };
+    try {
+      const r = await fetchSegments(url);
+      if (r.empty || !r.segments.length) {
+        return { ok: false, reason: "empty_timedtext_response", videoId, captionSource: picked.source, ...meta };
+      }
+      console.log(`[BaitLens] captions source=${picked.source} segments=${r.segments.length}`);
+      return { ok: true, videoId, segments: r.segments, captionSource: picked.source, ...meta };
+    } catch (e) {
+      return { ok: false, reason: String((e && e.message) || e), videoId, captionSource: picked.source, ...meta };
     }
-    console.log(`[BaitLens] captions source=${picked.source} segments=${r.segments.length}`);
-    return { ok: true, videoId, segments: r.segments, captionSource: picked.source, ...meta };
   }
 
   window.addEventListener("baitlens-request-captions", async (e) => {

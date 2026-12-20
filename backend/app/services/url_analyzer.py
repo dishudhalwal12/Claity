@@ -9,31 +9,49 @@ BLOCKED_HOSTS = {"localhost","metadata.google.internal"}
 MAX_BYTES = 2*1024*1024
 
 def is_blocked_ip(ip: str) -> bool:
-    try: addr = ipaddress.ip_address(ip)
-    except ValueError: return True
-    return bool(addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or addr.is_unspecified)
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return True
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_multicast
+        or addr.is_unspecified
+    )
 
-def assert_url_allowed(url: str) -> str:
+
+def assert_url_allowed(url: str, *, allow_localhost: bool = False) -> str:
     p = urlparse(url)
-    if p.scheme not in ("http","https"): raise ValueError("Only http/https URLs are allowed")
-    host = (p.hostname or "").lower()
+    if p.scheme not in ("http", "https"):
+        raise ValueError("Only http/https URLs are allowed")
+    host = (p.hostname or "").lower().strip("[]")
+    if allow_localhost and host in {"localhost", "127.0.0.1", "::1"}:
+        return url
     if not host or host in BLOCKED_HOSTS or host.endswith(".local") or host.endswith(".internal"):
         raise ValueError("Blocked host")
     # IP literal fast path
     try:
         ipaddress.ip_address(host)
-        if is_blocked_ip(host): raise ValueError("Blocked private/reserved IP")
+        if is_blocked_ip(host):
+            raise ValueError("Blocked private/reserved IP")
         return url
     except ValueError as e:
-        if "Blocked" in str(e): raise
+        if "Blocked" in str(e):
+            raise
     # DNS resolution check
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except Exception as e:
         raise ValueError(f"Cannot resolve host: {host}") from e
     for info in infos:
-        ip = info[4][0]
-        if is_blocked_ip(ip): raise ValueError("Blocked host resolves to private/reserved IP")
+        ip = str(info[4][0])
+        if is_blocked_ip(ip):
+            raise ValueError("Blocked host resolves to private/reserved IP")
     return url
 
 def fetch_article(url: str) -> dict:
