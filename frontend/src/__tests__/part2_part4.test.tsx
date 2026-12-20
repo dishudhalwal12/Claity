@@ -113,6 +113,15 @@ describe("validateApiOverride", () => {
     expect(res).toEqual({ mode: "unconfigured_hosted", base: "" });
   });
 
+  it("resolveApiBase: loopback env baked into a hosted build still resolves unconfigured_hosted", () => {
+    const res = resolveApiBase({
+      location: { protocol: "https:", hostname: "baitlens-rose.vercel.app" },
+      envUrl: "http://localhost:8019",
+      override: null,
+    });
+    expect(res).toEqual({ mode: "unconfigured_hosted", base: "" });
+  });
+
   it("resolveApiBase: LAN page host auto-derives :8019 on the same host (A4)", () => {
     const res = resolveApiBase({
       location: { protocol: "http:", hostname: "192.168.1.20" },

@@ -63,9 +63,9 @@ function urlHostname(raw: string): string | null {
  * public HTTPS origins with neither override nor env.
  *
  * One deliberate refinement: a loopback `VITE_API_URL` (the stock local .env)
- * does not win over LAN auto-derivation when the page itself is served from a
- * LAN hostname — otherwise `http://192.168.x:5173` would point the phone at
- * its own `localhost:8019`.
+ * never wins on a non-loopback page — on LAN hosts the same-host `:8019`
+ * derivation below applies, and on public HTTPS origins the result is
+ * `unconfigured_hosted` rather than a permanently-blocked loopback poll.
  */
 export function resolveApiBase(input: {
   readonly location: ApiLocationLike;
@@ -80,9 +80,14 @@ export function resolveApiBase(input: {
   const pageHost = input.location.hostname.toLowerCase();
   if (envUrl) {
     const envHost = urlHostname(envUrl);
-    const envIsLoopbackForLanPage =
-      envHost !== null && isLoopbackHost(envHost) && !isLoopbackHost(pageHost) && isPrivateOrLoopbackHost(pageHost);
-    if (!envIsLoopbackForLanPage) return { mode: "env", base: envUrl };
+    // A loopback env URL (stock local .env, accidentally baked into a hosted
+    // build) is meaningless from any non-loopback page: on a LAN host the
+    // same-host :8019 derivation below is correct, and on a public HTTPS
+    // origin the site must fall through to unconfigured_hosted instead of
+    // polling a loopback address the browser will always block.
+    const envIsLoopbackForRemotePage =
+      envHost !== null && isLoopbackHost(envHost) && !isLoopbackHost(pageHost);
+    if (!envIsLoopbackForRemotePage) return { mode: "env", base: envUrl };
   }
   if (isPrivateOrLoopbackHost(pageHost)) {
     return { mode: "local", base: `http://${pageHost}:8019` };
