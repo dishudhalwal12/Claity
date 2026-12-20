@@ -5,6 +5,7 @@ import { api, ApiError } from "../api/client";
 import { downloadTextFile, safeExternalUrl } from "../lib/url";
 import { COLLECTIONS, saveLocalItem } from "../lib/collections";
 import { useOptionalAuth } from "../context/AuthContext";
+import { saveCollectionItem, saveScanDoc, type ScanDocInput } from "../lib/userStore";
 import TokenHighlighter from "./TokenHighlighter";
 
 export function modelBadge(activeModel: string): string {
@@ -169,7 +170,40 @@ function buildEvidenceMarkdown(r: ScanResult, displayRisk: number): string {
   return lines.join("\n");
 }
 
-export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult; isYoutube: boolean; riskTestId: string }) {
+export function scanDocFromResult(r: ScanResult, displayRisk: number): ScanDocInput {
+  return {
+    scanId: String(r.scan_id ?? r.video_id ?? r.headline),
+    sourceType: r.video_id ? "youtube" : r.article?.url ? "url" : "headline",
+    url: (r.video_id ? `https://youtu.be/${r.video_id}` : r.article?.url) || undefined,
+    videoId: r.video_id || undefined,
+    title: r.headline,
+    channel: r.author ?? "",
+    thumbnailUrl: r.thumbnail_url || undefined,
+    riskScore: Math.round(displayRisk),
+    verdict: r.verdict,
+    evidenceStatus: r.evidence_status,
+    honestyScore10: r.delivery_card?.honesty_score_10 ?? null,
+    aiSlopScore10: r.delivery_card?.ai_slop_score_10 ?? null,
+    titleBait: r.multimodal?.title_bait ?? null,
+    thumbnailHype: r.multimodal?.thumbnail_exaggeration ?? null,
+    contentMismatch: r.multimodal?.content_mismatch ?? null,
+    spoiler: r.spoiler_answer,
+    payoffTimestampSec: r.payoff_timestamp_sec ?? null,
+    neutralRewrite: r.ai_audit?.neutral_title || r.neutral_rewrite || undefined,
+  };
+}
+
+export function VerdictResultCard({
+  r,
+  isYoutube,
+  riskTestId,
+  onSeek,
+}: {
+  r: ScanResult;
+  isYoutube: boolean;
+  riskTestId: string;
+  onSeek?: (sec: number) => void;
+}) {
   const authCtx = useOptionalAuth();
   const user = authCtx?.user ?? null;
   const [neutralOpen, setNeutralOpen] = useState(false);
@@ -190,6 +224,27 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
   const saveToCollection = async (collection: CollectionName) => {
     const uid = user?.uid ?? "guest";
     const source = r.video_id ? `https://youtu.be/${r.video_id}` : r.article?.url ?? "";
+    const persistCloud = async (): Promise<boolean> => {
+      if (!user) return false;
+      try {
+        await saveScanDoc(user.uid, scanDocFromResult(r, displayRisk));
+        await saveCollectionItem(user.uid, {
+          scanId: r.scan_id != null ? String(r.scan_id) : null,
+          videoId: r.video_id || undefined,
+          title: r.headline,
+          channel: r.author ?? "",
+          riskScore: Math.round(displayRisk),
+          verdict: r.verdict,
+          collectionName: collection,
+        });
+        return true;
+      } catch (err) {
+        setSavedNotice(
+          `Cloud save failed: ${err instanceof Error ? err.message : String(err)} — saved locally instead`,
+        );
+        return false;
+      }
+    };
     if (user) {
       try {
         await api.savedCreate({
@@ -202,7 +257,8 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
           verdict: r.verdict,
           payload: { tactic: r.tactic, spoiler_answer: r.spoiler_answer },
         });
-        setSavedNotice(`Saved to ${collection}`);
+        const cloudOk = await persistCloud();
+        setSavedNotice(cloudOk ? `Saved to ${collection} · Cloud Synced` : `Saved to ${collection}`);
         setSaveOpen(false);
         return;
       } catch (err) {
@@ -211,9 +267,14 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
           return;
         }
       }
+      if (await persistCloud()) {
+        setSavedNotice(`Saved to ${collection} · Cloud Synced`);
+        setSaveOpen(false);
+        return;
+      }
     }
     saveLocalItem(uid, collection, r, source);
-    setSavedNotice(`Saved to ${collection} (Local browser sync)`);
+    if (!savedNotice) setSavedNotice(`Saved to ${collection} (Local browser sync)`);
     setSaveOpen(false);
   };
 
@@ -276,8 +337,14 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
           <p className="text-[14px] leading-relaxed text-white/90">{r.spoiler_answer}</p>
           {(r.payoff_url || r.payoff_ratio != null) && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {safePayoffUrl && r.payoff_timestamp_sec != null && (
-                <a href={safePayoffUrl} target="_blank" rel="noopener noreferrer" className="chip hover:bg-white/10">Jump to {formatMmSs(r.payoff_timestamp_sec)} ↗</a>
+              {r.payoff_timestamp_sec != null && onSeek ? (
+                <button type="button" onClick={() => onSeek(r.payoff_timestamp_sec ?? 0)} className="chip hover:bg-white/10">
+                  Jump to {formatMmSs(r.payoff_timestamp_sec)} ↗
+                </button>
+              ) : (
+                safePayoffUrl && r.payoff_timestamp_sec != null && (
+                  <a href={safePayoffUrl} target="_blank" rel="noopener noreferrer" className="chip hover:bg-white/10">Jump to {formatMmSs(r.payoff_timestamp_sec)} ↗</a>
+                )
               )}
               {r.payoff_ratio != null && <span className="text-[11px] text-white/45">Payoff at {Math.round(r.payoff_ratio * 100)}% into video</span>}
             </div>
@@ -361,8 +428,8 @@ export function VerdictResultCard({ r, isYoutube, riskTestId }: { r: ScanResult;
 }
 
 /** Collapsed-by-default evidence drawer shared by Analyze and ShareResult. */
-export function TechnicalEvidenceDrawer({ r, isYoutube, title = "Technical Details & Model Evidence" }: { r: ScanResult; isYoutube: boolean; title?: string }) {
-  const [open, setOpen] = useState(false);
+export function TechnicalEvidenceDrawer({ r, isYoutube, title = "Technical Details & Model Evidence", defaultOpen = false }: { r: ScanResult; isYoutube: boolean; title?: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const comparisons = Object.entries(r.model_comparison ?? {});
   return (
     <section className="surface-subtle p-5">

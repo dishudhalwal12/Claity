@@ -133,6 +133,14 @@ const post = <T>(path: string, body: unknown, opts?: { auth?: boolean; timeoutMs
     opts,
   );
 
+export interface LlmConfigInput {
+  readonly provider?: string;
+  readonly api_key?: string;
+  readonly model?: string;
+  readonly base_url?: string;
+  readonly tier?: "free" | "paid";
+}
+
 export const api = {
   health: () => req<HealthResponse>("/api/health", undefined, { timeoutMs: 5_000 }),
   overview: () => req<Overview>("/api/dashboard/overview"),
@@ -143,10 +151,28 @@ export const api = {
   scanText: (headline: string, body: string, channel: string, modelName?: string) =>
     post<ScanResult>("/api/scan/text", { headline, body: body || undefined, channel, model_name: modelName }),
   scanUrl: (url: string) => post<ScanResult>("/api/scan/url", { url }),
-  scanYouTube: (payload: { url?: string; title?: string; description?: string; transcript?: string; thumbnail_base64?: string }) =>
-    post<ScanResult>("/api/scan/youtube", payload, { timeoutMs: 90_000 }),
-  askYouTube: (payload: { video_id?: string; url?: string; question: string }) =>
-    post<AskResult>("/api/scan/youtube/ask", payload),
+  scanYouTube: (payload: {
+    url?: string;
+    title?: string;
+    description?: string;
+    transcript?: string;
+    thumbnail_base64?: string;
+    llm_config?: LlmConfigInput;
+    force_whisper?: boolean;
+  }) => post<ScanResult>("/api/scan/youtube", payload, { timeoutMs: 120_000 }),
+  askYouTube: (payload: {
+    video_id?: string;
+    url?: string;
+    question: string;
+    llm_config?: LlmConfigInput;
+    history?: { role: string; content: string }[];
+  }) => post<AskResult>("/api/scan/youtube/ask", payload),
+  testLlm: (llmConfig?: LlmConfigInput) =>
+    post<{ ok: boolean; configured: boolean; provider: string | null; model: string | null; error: string | null }>(
+      "/api/llm/test",
+      { llm_config: llmConfig },
+      { timeoutMs: 60_000 },
+    ),
   spoiler: (headline: string, body: string, url?: string) =>
     post<ScanResult>("/api/spoiler", { headline: headline || undefined, body: body || undefined, url: url || undefined }),
   spoilerExamples: () => req<{ examples: SpoilerExample[] }>("/api/spoiler/examples"),

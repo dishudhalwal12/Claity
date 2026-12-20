@@ -32,6 +32,21 @@ const PROVIDER_MODELS = {
       ["claude-haiku-5-5", "claude-haiku-5-5"],
     ],
   },
+  "openrouter|free": {
+    label: "OpenRouter",
+    models: [
+      ["deepseek/deepseek-chat", "deepseek/deepseek-chat (default)"],
+      ["google/gemini-2.5-flash", "google/gemini-2.5-flash"],
+      ["meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct"],
+    ],
+  },
+  "groq|free": {
+    label: "Groq",
+    models: [
+      ["llama-3.3-70b-versatile", "llama-3.3-70b-versatile (default)"],
+      ["llama-3.1-8b-instant", "llama-3.1-8b-instant"],
+    ],
+  },
   "openai_compat|free": {
     label: "Custom OpenAI-Compatible",
     models: [

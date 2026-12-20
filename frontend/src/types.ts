@@ -61,6 +61,9 @@ export interface HealthResponse {
   model_profile?: "full" | "lite";
   server_llm_enabled?: boolean;
   auth_enabled?: boolean;
+  configured_providers?: string[];
+  active_provider?: string | null;
+  active_model?: string | null;
 }
 
 export interface ChannelVideoItem {

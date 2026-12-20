@@ -16,7 +16,15 @@ class LLMConfig(BaseModel):
     """Optional per-request LLM override (extension user key). NEVER persisted/logged."""
 
     provider: Optional[
-        Literal["auto", "google_ai_studio", "opencode_go", "opencode_console", "openai_compat"]
+        Literal[
+            "auto",
+            "google_ai_studio",
+            "opencode_go",
+            "opencode_console",
+            "openai_compat",
+            "openrouter",
+            "groq",
+        ]
     ] = None
     api_key: Optional[str] = Field(default=None, max_length=256)
     model: Optional[str] = Field(default=None, max_length=128)
@@ -49,6 +57,10 @@ class LLMConfig(BaseModel):
                 raise ValueError(f"base_url host blocked (SSRF guard): {e}") from e
             return u.rstrip("/")
         raise ValueError("base_url must be https:// or http://localhost")
+
+
+class LLMTestRequest(BaseModel):
+    llm_config: Optional[LLMConfig] = None
 
 
 class ChatTurn(BaseModel):

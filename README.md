@@ -155,7 +155,17 @@ In Firebase Console, add `localhost` and your Vercel domain under Authorized Dom
 
 ## Models and open-source attributions
 
-- **BaitLens Classical Ensemble** — Logistic Regression, calibrated Linear SVM, Random Forest, and HistGradientBoosting trained on TF-IDF n-grams and 18 engineered features.
+### Built & trained from scratch for BaitLens
+
+- **18-feature linguistic extractor** — caps ratio, punctuation density, curiosity-gap triggers, superlatives, sentiment polarity, readability, and related signals computed locally.
+- **BaitLens Classical Ensemble** — Logistic Regression, calibrated Linear SVM, Random Forest, and HistGradientBoosting trained on TF-IDF n-grams plus the 18 engineered features (37,870 rows; ROC/PR/F1/confusion-matrix and Adversarial-20 benchmarks in the report pack).
+- **BaitLens Multimodal Engine** — weighted fusion of title, visual, and mismatch subscores into the final risk verdict.
+- **BaitLens Visual Forensics** — Pillow-based saturation, shock-palette, brightness, contrast, and edge-density measurements over thumbnails.
+- **Honest `packaging_only` verifier** — withholds honesty/mismatch scores when no transcript exists instead of inventing them.
+- FastAPI + SQLite WAL backend, React workbench, Chrome MV3 extension, and Capacitor Android APK.
+
+### Pretrained open-source base models used locally (transfer learning / benchmarks)
+
 - [`christinacdl/clickbait_detection_dataset`](https://huggingface.co/datasets/christinacdl/clickbait_detection_dataset) — primary training and evaluation corpus (`n = 37,870`).
 - [`ENTUM-AI/roberta-clickbait-classifier`](https://huggingface.co/ENTUM-AI/roberta-clickbait-classifier) — local transformer title classifier (full profile).
 - [`sentence-transformers/all-MiniLM-L6-v2`](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) — semantic title-to-transcript alignment and chunk retrieval (full profile).
@@ -163,3 +173,5 @@ In Firebase Console, add `localhost` and your Vercel domain under Authorized Dom
 - [`cross-encoder/nli-deberta-v3-xsmall`](https://huggingface.co/cross-encoder/nli-deberta-v3-xsmall) — headline-vs-transcript contradiction checking (full profile).
 - [`faster-whisper`](https://github.com/SYSTRAN/faster-whisper) — optional local audio transcription when captions are unavailable (full profile, requires `ffmpeg`).
 - [`rapidocr-onnxruntime`](https://github.com/RapidAI/RapidOCR) — optional local thumbnail text extraction (full profile).
+
+Pretrained weights above are used as-is via download (transfer learning); no claim is made that foundation weights were trained from scratch. The `BAITLENS_*_MODEL` environment variables remain configurable with the verified upstream defaults.

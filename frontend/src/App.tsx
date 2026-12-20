@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Zap, ScanSearch, History, BarChart3, GraduationCap, ShieldAlert, Command, LogOut, Bookmark } from "lucide-react";
+import { ScanSearch, History, BarChart3, GraduationCap, ShieldAlert, Command, LogOut, Bookmark } from "lucide-react";
+import BrandLogo from "./components/BrandLogo";
 import Landing from "./views/Landing";
 import Analyze from "./views/Analyze";
 import Batch from "./views/Batch";
@@ -8,6 +9,7 @@ import Benchmarks from "./views/Benchmarks";
 import Report from "./views/Report";
 import ShareResult from "./views/ShareResult";
 import BackendStatusPill from "./components/BackendStatusPill";
+import LandingNav from "./components/landing/LandingNav";
 import AuthModal from "./components/AuthModal";
 import CommandPalette from "./components/CommandPalette";
 import SavedLibraryModal from "./components/SavedLibraryModal";
@@ -45,7 +47,7 @@ const NAV_TABS: { id: View; label: string; mobileLabel: string; icon: typeof Sca
 ];
 
 export default function App() {
-  const { user, openModal, logout } = useAuth();
+  const { user, openModal, logout, cloudSynced } = useAuth();
   const initialRef = useRef(resolveInitialRoute());
   const [view, setView] = useState<View>(initialRef.current.view);
   const [shareText, setShareText] = useState<string | null>(null);
@@ -149,15 +151,24 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      {view === "landing" ? (
+        <LandingNav
+          go={go}
+          user={user}
+          cloudSynced={cloudSynced}
+          onSignIn={openModal}
+          onLogout={() => void logout()}
+          onOpenLibrary={() => setLibraryOpen(true)}
+          onOpenPalette={() => setPaletteOpen(true)}
+        />
+      ) : (
       <header
-        className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#07070A]/85 backdrop-blur-xl"
+        className="sticky top-0 z-40 border-b border-white/[0.08] bg-black/85 backdrop-blur-xl"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-2 px-4 md:h-14 sm:px-5">
           <button type="button" onClick={() => go("landing")} className="flex shrink-0 items-center gap-2" aria-label="BaitLens home">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black">
-              <Zap size={16} fill="currentColor" />
-            </span>
+            <BrandLogo className="h-8 w-8 shrink-0" />
             <span className="text-[16px] font-extrabold tracking-tight">BaitLens</span>
           </button>
 
@@ -250,6 +261,7 @@ export default function App() {
           </div>
         </div>
       </header>
+      )}
 
       <main key={view} className="pb-24 lg:pb-12">
         {view === "landing" && <Landing go={go} />}
@@ -261,7 +273,7 @@ export default function App() {
       </main>
 
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#07070A]/90 backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-black/90 backdrop-blur-xl lg:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         aria-label="Primary mobile"
       >

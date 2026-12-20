@@ -33,3 +33,15 @@ CONTEXT.md
 context.md
 contacts.md
 .vercel/
+openbot inspiration/
+OpenBot inspiration/
+
+# Generic build/env artifacts (defense in depth)
+dist/
+node_modules/
+.venv/
+.env.local
+
+# Build-generated extension bundle (scripts/bundle-extension.mjs)
+frontend/public/extension-files/
+frontend/public/baitlens-extension.zip

@@ -11,8 +11,6 @@
   "permissions": ["contextMenus", "storage", "activeTab"],
   "host_permissions": [
     "*://*.youtube.com/*",
-    "https://sponsor.ajay.app/*",
-    "https://dearrow-thumb.ajay.app/*",
     "https://i.ytimg.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*",

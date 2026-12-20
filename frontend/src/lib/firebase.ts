@@ -1,5 +1,6 @@
 import { initializeApp, type FirebaseApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
+import { getFirestore, type Firestore } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
@@ -19,14 +20,17 @@ export const isFirebaseConfigured = Boolean(
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
 let googleProviderInstance: GoogleAuthProvider | null = null;
 
 if (isFirebaseConfigured) {
   appInstance = initializeApp(firebaseConfig);
   authInstance = getAuth(appInstance);
+  dbInstance = getFirestore(appInstance);
   googleProviderInstance = new GoogleAuthProvider();
 }
 
 export const firebaseApp = appInstance;
 export const auth = authInstance;
+export const db = dbInstance;
 export const googleProvider = googleProviderInstance;

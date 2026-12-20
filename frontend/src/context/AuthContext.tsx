@@ -8,13 +8,16 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
-import { auth, googleProvider, isFirebaseConfigured } from "../lib/firebase";
+import { auth, db, googleProvider, isFirebaseConfigured } from "../lib/firebase";
+import { ensureUserDoc } from "../lib/userStore";
 import { setAuthTokenGetter } from "../api/client";
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   configured: boolean;
+  cloudSynced: boolean;
+  syncError: string | null;
   modalOpen: boolean;
   openModal: () => void;
   closeModal: () => void;
@@ -30,6 +33,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(isFirebaseConfigured);
+  const [cloudSynced, setCloudSynced] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
@@ -41,6 +46,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsub = onAuthStateChanged(auth, (next) => {
       setUser(next);
       setLoading(false);
+      if (next && db) {
+        ensureUserDoc(next.uid, {
+          displayName: next.displayName,
+          email: next.email,
+          photoURL: next.photoURL,
+        })
+          .then(() => {
+            setCloudSynced(true);
+            setSyncError(null);
+          })
+          .catch((err: unknown) => {
+            setCloudSynced(false);
+            setSyncError(
+              err instanceof Error
+                ? `Cloud sync failed: ${err.message} (deploy firestore.rules if needed)`
+                : "Cloud sync failed",
+            );
+          });
+      } else {
+        setCloudSynced(false);
+        setSyncError(null);
+      }
     });
     setAuthTokenGetter(async () => (auth?.currentUser ? auth.currentUser.getIdToken() : null));
     return () => {
@@ -73,6 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    setCloudSynced(false);
+    setSyncError(null);
     if (!auth) return;
     await firebaseSignOut(auth);
   }, []);
@@ -82,6 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       configured: isFirebaseConfigured,
+      cloudSynced,
+      syncError,
       modalOpen,
       openModal: () => setModalOpen(true),
       closeModal: () => setModalOpen(false),
@@ -91,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetPassword,
       logout,
     }),
-    [user, loading, modalOpen, signInGoogle, signInEmail, signUpEmail, resetPassword, logout],
+    [user, loading, cloudSynced, syncError, modalOpen, signInGoogle, signInEmail, signUpEmail, resetPassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

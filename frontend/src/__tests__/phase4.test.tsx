@@ -68,14 +68,14 @@ describe("Phase 4 Analyze", () => {
     expect(screen.getByText(/Community Title/)).toBeInTheDocument();
     expect(screen.getByText(/Bee keeper tries backyard hives/)).toBeInTheDocument();
     expect(screen.queryByText(/Neutral rewrite:/)).not.toBeInTheDocument();
-    const jump = screen.getByRole("link", { name: /Jump to 1:15/ });
-    expect(jump).toHaveAttribute("href", "https://youtu.be/dQw4w9WgXcQ?t=75");
+    const jump = screen.getByRole("button", { name: /Jump to 1:15/ });
+    expect(jump).toBeInTheDocument(); // seeks the embedded player via onSeek
     expect(screen.getByText(/Payoff at 50% into video/)).toBeInTheDocument();
   });
 
   it("drawer shows raw 0-100 Pillow visual exaggeration (no x100 heuristic)", async () => {
     await scanViaForm(makeResult());
-    fireEvent.click(screen.getByRole("button", { name: /Technical Details & Model Evidence/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /XAI & Ensemble/ }));
     await waitFor(() => expect(screen.getByText(/Pillow Thumbnail Diagnostics/)).toBeInTheDocument());
     expect(screen.getByText("7.8")).toBeInTheDocument();
   });
@@ -87,12 +87,13 @@ describe("Phase 4 Analyze", () => {
       jump_url: "https://youtu.be/dQw4w9WgXcQ?t=42", evidence_excerpt: "The audit found irregularities.", source: "sbert_qa",
     });
     await scanViaForm(makeResult());
+    fireEvent.click(screen.getByRole("tab", { name: /Ask Video/ }));
     const input = screen.getByPlaceholderText(/Ask a question or find a moment/);
     fireEvent.change(input, { target: { value: "What did the audit find?" } });
     fireEvent.click(screen.getByRole("button", { name: /^Ask$/ }));
     expect(await screen.findByText(/audit found irregularities in the road contract/)).toBeInTheDocument();
     expect(mockAsk).toHaveBeenCalledWith(expect.objectContaining({ question: "What did the audit find?" }));
-    expect(screen.getByRole("link", { name: /Jump to 0:42/ })).toHaveAttribute("href", "https://youtu.be/dQw4w9WgXcQ?t=42");
+    expect(screen.getByRole("button", { name: /Jump to 0:42/ })).toBeInTheDocument();
   });
 
   it("A/B comparator declares the lower-risk title cleaner", async () => {

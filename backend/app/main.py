@@ -9,6 +9,7 @@ from .db import init_db, SessionLocal, ScanRecord
 from .api.routes import router, _save
 from .api.me_routes import me_router
 from .services.auth import auth_enabled
+from .schemas import LLMTestRequest
 from .services.scanner import scan_headline
 from .transparency import configure_logging, current_errors, record_error, redact
 
@@ -89,7 +90,8 @@ def health_api():
     """Health endpoint for web/extension/APK status pill: model profile +
     boolean flags for optional server LLM and Firebase Auth verification."""
     from .ml.model_profile import get_profile
-    from .services.llm_enhancer import llm_enabled
+    from .services.llm_enhancer import active_provider_model, configured_providers, llm_enabled
+    active_provider, active_model = active_provider_model()
     return {
         "status": "ok",
         "service": "BaitLens",
@@ -97,4 +99,26 @@ def health_api():
         "model_profile": get_profile(),
         "server_llm_enabled": bool(llm_enabled()),
         "auth_enabled": bool(auth_enabled()),
+        "configured_providers": configured_providers(),
+        "active_provider": active_provider,
+        "active_model": active_model,
+    }
+
+
+@app.post("/api/llm/test")
+def llm_test(req: LLMTestRequest):
+    """One-shot provider connectivity check for the Analyzer drawer.
+
+    Uses the exact resolved provider+model (per-request override or server
+    env). Keys are never echoed; failures return a single redacted error.
+    """
+    from .services.llm_enhancer import _enhance_with_meta
+    text, provider, model, err = _enhance_with_meta(
+        "Reply with OK.", max_tokens=8, llm_config=req.llm_config)
+    return {
+        "ok": bool(text),
+        "configured": provider is not None,
+        "provider": provider,
+        "model": model,
+        "error": err,
     }

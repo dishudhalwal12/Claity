@@ -22,6 +22,10 @@ GO_BASE = "https://opencode.ai/inference/go/v1"
 CONSOLE_BASE = "https://opencode.ai/inference/openai/v1"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 OPENAI_BASE = "https://api.openai.com/v1"
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+GROQ_BASE = "https://api.groq.com/openai/v1"
+OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-chat"
+GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
 
 # ---------------------------------------------------------------- cache (LRU, 1h TTL, 500 max)
 _cache: "OrderedDict[str, tuple[float, str]]" = OrderedDict()
@@ -131,9 +135,47 @@ def _env_gemini_config() -> dict | None:
     gk = (os.getenv("GEMINI_API_KEY") or "").strip()
     if not gk:
         return None
-    model = (os.getenv("GEMINI_MODEL") or "").strip() or GOOGLE_FREE_DEFAULT_MODEL
+    model = (os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL") or "").strip() or GOOGLE_FREE_DEFAULT_MODEL
     return {"provider": "google_ai_studio", "base": GEMINI_BASE, "key": gk, "model": model,
             "headers": {"x-goog-api-key": gk}, "tier": "free"}
+
+
+def _env_opencode_go_config() -> dict | None:
+    gk = (os.getenv("OPENCODE_GO_API_KEY") or os.getenv("OPENCODE_API_KEY")
+          or os.getenv("LLM_API_KEY") or "").strip()
+    if not gk:
+        return None
+    base = (os.getenv("LLM_BASE_URL") or "").strip()
+    if "/inference/go" not in base:
+        base = GO_BASE
+    model = (os.getenv("LLM_MODEL") or "").strip() or GO_DEFAULT_MODEL
+    return {"provider": "opencode_go", "base": base.rstrip("/"), "key": gk, "model": model,
+            "headers": {"Authorization": f"Bearer {gk}",
+                        "x-opencode-session": str(uuid.uuid4()),
+                        "User-Agent": (os.getenv("LLM_USER_AGENT") or "BaitLens/1.0").strip()},
+            "tier": "free"}
+
+
+def _env_openrouter_config() -> dict | None:
+    gk = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    if not gk:
+        return None
+    model = (os.getenv("LLM_MODEL") or "").strip() or OPENROUTER_DEFAULT_MODEL
+    return {"provider": "openrouter", "base": OPENROUTER_BASE, "key": gk, "model": model,
+            "headers": {"Authorization": f"Bearer {gk}",
+                        "HTTP-Referer": "https://baitlens.local",
+                        "X-Title": "BaitLens"},
+            "tier": "free"}
+
+
+def _env_groq_config() -> dict | None:
+    gk = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not gk:
+        return None
+    model = (os.getenv("LLM_MODEL") or "").strip() or GROQ_DEFAULT_MODEL
+    return {"provider": "groq", "base": GROQ_BASE, "key": gk, "model": model,
+            "headers": {"Authorization": f"Bearer {gk}", "User-Agent": "BaitLens/1.0"},
+            "tier": "free"}
 
 
 def _request_config(cfg) -> dict | None:
@@ -158,7 +200,7 @@ def _request_config(cfg) -> dict | None:
         return {"provider": "google_ai_studio", "base": GEMINI_BASE, "key": gk,
                 "model": model or default, "headers": {"x-goog-api-key": gk}, "tier": tier}
     if provider == "opencode_go" or (provider == "auto" and base_url and "/inference/go" in base_url):
-        gk = key or (os.getenv("OPENCODE_API_KEY") or os.getenv("LLM_API_KEY") or "").strip() or None
+        gk = key or (os.getenv("OPENCODE_GO_API_KEY") or os.getenv("OPENCODE_API_KEY") or os.getenv("LLM_API_KEY") or "").strip() or None
         if not gk:
             return None
         return {"provider": "opencode_go", "base": GO_BASE, "key": gk,
@@ -166,6 +208,24 @@ def _request_config(cfg) -> dict | None:
                 "headers": {"Authorization": f"Bearer {gk}",
                             "x-opencode-session": str(uuid.uuid4()),
                             "User-Agent": (os.getenv("LLM_USER_AGENT") or "BaitLens/1.0").strip()},
+                "tier": tier}
+    if provider == "openrouter":
+        gk = key or (os.getenv("OPENROUTER_API_KEY") or "").strip() or None
+        if not gk:
+            return None
+        return {"provider": "openrouter", "base": (base_url or OPENROUTER_BASE).rstrip("/"), "key": gk,
+                "model": model or OPENROUTER_DEFAULT_MODEL,
+                "headers": {"Authorization": f"Bearer {gk}",
+                            "HTTP-Referer": "https://baitlens.local",
+                            "X-Title": "BaitLens"},
+                "tier": tier}
+    if provider == "groq":
+        gk = key or (os.getenv("GROQ_API_KEY") or "").strip() or None
+        if not gk:
+            return None
+        return {"provider": "groq", "base": (base_url or GROQ_BASE).rstrip("/"), "key": gk,
+                "model": model or GROQ_DEFAULT_MODEL,
+                "headers": {"Authorization": f"Bearer {gk}", "User-Agent": "BaitLens/1.0"},
                 "tier": tier}
     if provider in ("opencode_console", "openai_compat"):
         base = base_url or (os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL") or "").strip() or CONSOLE_BASE
@@ -201,10 +261,49 @@ def _resolve_config(llm_config=None) -> dict | None:
         if prov != "auto" or has_override:
             # Explicit provider selection must not silently hop to another server env provider.
             return None
+    # Server env dispatch: an explicit LLM_PROVIDER pins exactly that provider
+    # (unconfigured stays unconfigured — never a silent hop to another provider).
+    prov_env = (os.getenv("LLM_PROVIDER") or "auto").strip().lower()
+    if prov_env == "openrouter":
+        return _env_openrouter_config()
+    if prov_env == "groq":
+        return _env_groq_config()
+    if prov_env == "google_ai_studio":
+        return _env_gemini_config()
+    if prov_env == "opencode_go":
+        return _env_opencode_go_config()
+    if prov_env in ("opencode_console", "openai_compat"):
+        return _legacy_openai_config()
     legacy = _legacy_openai_config()
     if legacy is not None:
         return legacy
     return _env_gemini_config()
+
+
+def configured_providers() -> list[str]:
+    """Names only (never keys) of providers with credentials available via env."""
+    out: list[str] = []
+    if (os.getenv("OPENCODE_GO_API_KEY") or os.getenv("OPENCODE_API_KEY") or "").strip() or (
+        (os.getenv("LLM_API_KEY") or "").strip() and "/inference/go" in (os.getenv("LLM_BASE_URL") or "")
+    ):
+        out.append("opencode_go")
+    if (os.getenv("OPENROUTER_API_KEY") or "").strip():
+        out.append("openrouter")
+    if (os.getenv("GROQ_API_KEY") or "").strip():
+        out.append("groq")
+    if (os.getenv("GEMINI_API_KEY") or "").strip():
+        out.append("google_ai_studio")
+    legacy = _legacy_openai_config()
+    if legacy is not None and legacy["provider"] not in out:
+        out.append(str(legacy["provider"]))
+    return out
+
+
+def active_provider_model() -> tuple[str | None, str | None]:
+    cfg = _resolve_config(None)
+    if cfg is None:
+        return None, None
+    return str(cfg["provider"]), str(cfg["model"])
 
 
 def llm_enabled(llm_config=None) -> bool:

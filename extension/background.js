@@ -6,9 +6,8 @@
 "use strict";
 
 const DEFAULT_API_URL = "http://localhost:8019";
-// Public lookup APIs (factual endpoints only).
-const COMMUNITY_BRANDING_API_URL = "https://sponsor.ajay.app/api/branding";
-const COMMUNITY_THUMB_API_URL = "https://dearrow-thumb.ajay.app/api/v1/getThumbnail";
+// External community title/thumbnail lookups are disabled: BaitLens relies
+// on its local frame/title pipeline (server scan verdicts) only.
 const DEFAULT_WEB_URL = "http://localhost:5173";
 const CACHE_MAX = 2000;
 const CACHE_TTL_MS = 30 * 60 * 1000;
@@ -146,52 +145,12 @@ function bestBrandingSummary(videoId, entry) {
   };
 }
 
-async function fetchCommunityBranding(videoId) {
-  return dedupe(`branding:${videoId}`, async () => {
-    const prefix = (await sha256Hex(videoId)).slice(0, 4);
-    const url = `${COMMUNITY_BRANDING_API_URL}/${prefix}?fetchAll=true`;
-    let resp;
-    try {
-      resp = await fetchTimeout(url, {}, 5000);
-    } catch (e) {
-      console.warn(`[BaitLens] Community branding unavailable for ${videoId}: ${e && e.message ? e.message : e}`);
-      return null;
-    }
-    if (!resp.ok) {
-      console.warn(`[BaitLens] Community branding unavailable for ${videoId}: HTTP ${resp.status}`);
-      return null;
-    }
-    const data = await resp.json();
-    if (data && typeof data === "object") {
-      for (const [vid, entry] of Object.entries(data)) {
-        const summary = bestBrandingSummary(vid, entry);
-        if (summary) cacheSet(`branding:${vid}`, summary);
-      }
-    }
-    return bestBrandingSummary(videoId, data ? data[videoId] : null);
-  });
+async function fetchCommunityBranding() {
+  return null;
 }
 
-async function fetchCleanThumbnail(videoId, time) {
-  const key = `thumb:${videoId}:${time === undefined || time === null ? "" : time}`;
-  return dedupe(key, async () => {
-    let url = `${COMMUNITY_THUMB_API_URL}?videoID=${encodeURIComponent(videoId)}`;
-    if (time !== undefined && time !== null && time !== "") url += `&time=${encodeURIComponent(time)}`;
-    try {
-      const resp = await fetchTimeout(url, { credentials: "omit" }, 6000);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const buf = await resp.arrayBuffer();
-      if (!buf || buf.byteLength === 0) throw new Error("empty thumbnail response");
-      const ct = (resp.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
-      const mime = ct.startsWith("image/") ? ct : "image/jpeg";
-      return { ok: true, dataUrl: `data:${mime};base64,${arrayBufferToBase64(buf)}` };
-    } catch (e) {
-      // NO silent hq2.jpg fake replacement: report loudly, caller keeps original.
-      const reason = e && e.message ? e.message : String(e);
-      console.warn(`[BaitLens] Clean thumbnail unavailable for ${videoId}: ${reason}`);
-      return { ok: false, error: `Clean thumbnail unavailable for ${videoId}: ${reason}` };
-    }
-  });
+async function fetchCleanThumbnail(videoId) {
+  return { ok: false, error: `Clean thumbnail unavailable for ${videoId}: community lookup disabled` };
 }
 
 function llmConfigBody(llmConfig) {

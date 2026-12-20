@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Eye, EyeOff, Lock, Mail, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import BrandLogo from "./BrandLogo";
 
 type AuthMode = "signin" | "signup";
 
@@ -133,10 +134,12 @@ export default function AuthModal() {
         className="glass-hero w-full max-w-md p-6"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h2 id="auth-modal-title" className="text-lg font-bold text-[#F5F5F7]">
-              Sign in to BaitLens
-            </h2>
+          <div className="flex items-center gap-3">
+            <BrandLogo className="h-9 w-9 shrink-0" />
+            <div>
+              <h2 id="auth-modal-title" className="text-lg font-bold text-[#F5F5F7]">
+                Sign in to BaitLens
+              </h2>
             <p className="mt-1 text-xs text-white/55">
               Optional account for saved collections. Scanning works without signing in.
             </p>
@@ -150,6 +153,7 @@ export default function AuthModal() {
           >
             <X size={16} />
           </button>
+          </div>
         </div>
 
         {!configured ? (

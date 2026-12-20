@@ -74,7 +74,7 @@ describe("Phase 3 badges + AI audit", () => {
 });
 
 describe("Analyze progressive disclosure", () => {
-  it("defaults to YouTube tab and keeps Technical Details collapsed until clicked", async () => {
+  it("defaults to YouTube tab and shows technical evidence inside the XAI tab", async () => {
     mockYt.mockReset(); mockBench.mockReset();
     mockBench.mockResolvedValue({ models: {}, transformer_test_split: { status: "ok" } } as unknown as Evaluation);
     mockYt.mockResolvedValue(RESULT);
@@ -85,13 +85,11 @@ describe("Analyze progressive disclosure", () => {
     fireEvent.click(screen.getByRole("button", { name: /Analyze Video/ }));
     await waitFor(() => expect(screen.getByTestId("analyze-risk")).toBeInTheDocument(), { timeout: 10000 });
     expect(screen.getByText(/Claim vs\. Transcript/)).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: /Technical Details & Model Evidence/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false"); // collapsed by default
-    expect(screen.queryByText(/Pillow Thumbnail Diagnostics/)).not.toBeInTheDocument();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
+    fireEvent.click(screen.getByRole("tab", { name: /XAI & Ensemble/ }));
+    const toggle = screen.getByRole("button", { name: /Explainable AI & 5-Model Ensemble/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true"); // expanded inside its tab
+    await waitFor(() => expect(screen.getByText(/Pillow Thumbnail Diagnostics/)).toBeInTheDocument());
     expect(screen.getByText(/RoBERTa \(Local DL\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Pillow Thumbnail Diagnostics/)).toBeInTheDocument();
   });
 });
 

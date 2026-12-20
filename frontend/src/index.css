@@ -2,12 +2,12 @@
 
 :root { color-scheme: dark; }
 html, body, #root { min-height: 100%; }
-body { background: #07070A; color: #F5F5F7; font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif; margin: 0; overflow-x: clip; }
+body { background: #000000; color: #F5F5F7; font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif; margin: 0; overflow-x: clip; }
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
   background:
     radial-gradient(ellipse 80% 40% at 50% -10%, rgba(255,255,255,0.05) 0%, transparent 70%),
-    linear-gradient(180deg, #07070A 0%, #09090D 100%);
+    linear-gradient(180deg, #000000 0%, #050507 100%);
 }
 
 .glass { background: rgba(255,255,255,0.035); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
