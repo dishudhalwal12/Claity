@@ -117,7 +117,7 @@ $$
 R_{\text{mm}} = \text{clip}_{[0,100]}\!\left(0.55\,S_{\text{title}} + 0.30\,S_{\text{visual}} + 0.15\,S_{\text{mismatch}}\right)
 $$
 
-When transcript and description evidence are absent (`evidence_status = packaging_only`), the mismatch term is dropped and the remaining weights renormalize honestly instead of fabricating a mismatch score:
+When transcript and description evidence are absent (`evidence_status = packaging_only`), the mismatch term drops out, the remaining weights renormalize, and no mismatch score is invented:
 
 $$
 R_{\text{pkg}} = 0.65\,S_{\text{title}} + 0.35\,S_{\text{visual}}
@@ -147,7 +147,7 @@ Source: `backend/artifacts/evaluation_report.json`. Dataset `christinacdl/clickb
 
 M5 detail: Accuracy 0.9847, Precision 0.9865, Recall 0.9845, F1 0.9855, ROC-AUC 0.9982 on the held-out split (confusion matrix [[1758, 27], [31, 1971]]). Adversarial-20 covers 20 fixed YouTube titles including 5 Indian/Hinglish cases: M5 scores 20/20 (Indian 5/5, 0 FP, 0 FN); M1 and M2 score 19/20 (Indian 5/5, FP [13]); M4 scores 18/20 (Indian 5/5, FP [13], FN [1]); M3 scores 17/20 (Indian 4/5, FP [13, 15], FN [1]).
 
-PR-AUC is not stored in `evaluation_report.json` (ROC-AUC and the ROC curves are), so the table reports the verified ROC-AUC column rather than reconstructed PR values. The downloadable report pack (`/report`) carries the full metric set.
+PR-AUC is not stored in `evaluation_report.json`. The table therefore reports ROC-AUC and the ROC curves as recorded. The downloadable report pack (`/report`) carries the full metric set.
 
 ### Architecture and auth flows
 
@@ -245,9 +245,9 @@ Firebase setup for sign-in and sync:
 
 ### Multi-provider LLM configuration (`backend/.env.example`)
 
-One provider per request, resolved exactly. There is no silent hopping between providers or models: a configured failure logs one `[BAITLENS ERROR]` line with secrets redacted and surfaces `llm_error` in the response. An unconfigured provider is a clean state, not an error.
+One provider per request, resolved exactly. There is no silent hopping between providers or models: a configured failure logs one `[BAITLENS ERROR]` line with secrets redacted and surfaces `llm_error` in the response. An unconfigured provider simply stays off.
 
-- `LLM_PROVIDER`: `auto` (default legacy chain), `opencode_go`, `openrouter`, `groq`, or `google_ai_studio`. An explicit value pins that provider on the server; a missing key stays unconfigured instead of falling through to another provider.
+- `LLM_PROVIDER`: `auto` (default legacy chain), `opencode_go`, `openrouter`, `groq`, or `google_ai_studio`. An explicit value pins that provider on the server; a missing key leaves it unconfigured. The request never falls through to another provider.
 - `LLM_MODEL`: optional explicit model override for the selected provider.
 - OpenCode Go: `OPENCODE_GO_API_KEY`, base `https://opencode.ai/inference/go/v1`, `Authorization: Bearer` plus `x-opencode-session` UUID and `User-Agent: BaitLens/1.0`. Defaults to `deepseek-v4.1-flash-fast`.
 - OpenRouter: `OPENROUTER_API_KEY`, base `https://openrouter.ai/api/v1`, `Authorization: Bearer` plus `HTTP-Referer: https://baitlens.local` and `X-Title: BaitLens`. Defaults to `deepseek/deepseek-chat`.
@@ -258,7 +258,7 @@ One provider per request, resolved exactly. There is no silent hopping between p
 
 ## Known limitations and design choices
 
-- **Server-side YouTube caption blocks.** Cloud IPs frequently receive `IpBlocked` from `youtube-transcript-api`. Inside Chrome, the in-tab caption bridge reads captions directly from your browser tab. From the standalone web app or APK, if captions and description are both absent, BaitLens returns `evidence_status: "packaging_only"`, `verdict: "Unverified"`, and `null` for `honesty_score_10`, `content_mismatch`, and `ai_slop_score_10` instead of inventing scores.
+- **Server-side YouTube caption blocks.** Cloud IPs frequently receive `IpBlocked` from `youtube-transcript-api`. Inside Chrome, the in-tab caption bridge reads captions directly from your browser tab. From the standalone web app or APK, if captions and description are both absent, BaitLens returns `evidence_status: "packaging_only"`, `verdict: "Unverified"`, and `null` for `honesty_score_10`, `content_mismatch`, and `ai_slop_score_10`. It does not fill the gap with a guess.
 - **No silent fallbacks.** Configured AI or full-profile ML failures are logged once as `[BAITLENS ERROR] <component>: ...` with secrets redacted, returned in `errors[]` (and mirrored to `llm_error` for LLM failures), and never cached in the YouTube scan response cache.
 - **Lite vs. full profile.** Lite mode skips RoBERTa, SBERT, SQuAD2 QA, DeBERTa NLI, RapidOCR, and Whisper. It runs TF-IDF alignment and the 18-feature classical ensemble only.
 - **English-first training data.** Headline models were trained primarily on English news and clickbait headlines, though Adversarial-20 includes 5 Indian/Hinglish cases.
@@ -271,7 +271,7 @@ One provider per request, resolved exactly. There is no silent hopping between p
 - **BaitLens Classical Ensemble**: Logistic Regression, calibrated Linear SVM, Random Forest, and HistGradientBoosting trained on TF-IDF n-grams plus the 18 engineered features (37,870 rows; ROC/PR/F1/confusion-matrix and Adversarial-20 benchmarks in the report pack).
 - **BaitLens Multimodal Engine**: weighted fusion of title, visual, and mismatch subscores into the final risk verdict.
 - **BaitLens Visual Forensics**: Pillow-based saturation, shock-palette, brightness, contrast, and edge-density measurements over thumbnails.
-- **Honest `packaging_only` verifier**: withholds honesty/mismatch scores when no transcript exists instead of inventing them.
+- **Honest `packaging_only` verifier**: withholds honesty and mismatch scores when no transcript exists. It does not invent them.
 - FastAPI + SQLite WAL backend, React workbench, Chrome MV3 extension, and Capacitor Android APK.
 
 ### Pretrained open-source base models used locally (transfer learning / benchmarks)

@@ -40,7 +40,7 @@ export default function SignInWall({
       </h1>
       <p className="mt-2 text-sm leading-relaxed text-white/60">
         Analyzer, history, channels, benchmarks, and reports live behind your account. Your keys
-        and collections stay private — scanning gear is local-first, always.
+        and collections stay private. The scanning itself runs local-first.
       </p>
       <div className="mt-7 flex w-full flex-col gap-3">
         <button

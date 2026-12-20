@@ -42,7 +42,7 @@ const USE_CASE_CARDS: readonly UseCaseCard[] = [
     counter: "03 / 04",
     bg: "#e3b866",
     title: "Zero fake metrics",
-    body: "Cross-check headline claims against spoken content with NLI. When captions are absent, BaitLens flags Unverified instead of guessing.",
+    body: "Cross-check headline claims against spoken content with NLI. When captions are absent, BaitLens flags the video Unverified. It does not invent a score.",
   },
   {
     id: 3,
@@ -218,7 +218,7 @@ export default function UseCaseDeck({ go }: { readonly go: (v: View) => void }) 
         <p className="mt-6 text-lg font-semibold text-white">Four kinds of people. One shared enemy: the 14-minute yap.</p>
         <p className="mt-3 max-w-[440px] text-[16px] leading-[1.55] text-[#dcdcdc]">
           BaitLens reads the title, the thumbnail, and the transcript before you commit. You get
-          the spoiler, the receipts, and scores that don&apos;t flinch — offline, on your machine.
+          the spoiler and the receipts. The scores do not flinch, and everything runs offline on your machine.
         </p>
 
         <div className="mt-7 flex flex-wrap gap-3">

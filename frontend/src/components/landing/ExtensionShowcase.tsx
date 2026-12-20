@@ -54,7 +54,7 @@ export default function ExtensionShowcase() {
         </h2>
         <p className="mt-[22px] max-w-[620px] text-[16px] leading-[1.55] text-[#dcdcdc]">
           The feed gets cleaned before you even hover. Open a video and the verdict drawer rides
-          along — even in fullscreen, where most tools give up.
+          along too, even in fullscreen. Most tools give up there.
         </p>
       </div>
 
@@ -187,7 +187,7 @@ export default function ExtensionShowcase() {
                     </p>
                   </div>
                   <p className="text-[9.5px] leading-snug text-white/50">
-                    Capture-phase key isolation — typing Space/K/F/M never pauses playback.
+                    Capture-phase key isolation: typing Space/K/F/M never pauses playback.
                   </p>
                 </div>
               )}
@@ -257,17 +257,17 @@ export default function ExtensionShowcase() {
       {/* 3-Step Local Load Strip */}
       <div className="mt-6 grid grid-cols-1 gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 text-xs text-white/75 md:grid-cols-3">
         <div>
-          <span className="font-bold text-[#F5F5F7]">1. Start locally</span> — Run{" "}
+          <span className="font-bold text-[#F5F5F7]">1. Start locally.</span> Run{" "}
           <code className="text-white/90">Start BaitLens.command</code> or{" "}
           <code className="text-white/90">./setup_and_run.sh</code> (<code className="text-white/90">:8019</code>).
         </div>
         <div>
-          <span className="font-bold text-[#F5F5F7]">2. Load unpacked</span> — Open{" "}
+          <span className="font-bold text-[#F5F5F7]">2. Load unpacked.</span> Open{" "}
           <code className="text-white/90">chrome://extensions</code>, turn on Developer mode, select{" "}
           <code className="text-white/90">extension/</code>.
         </div>
         <div>
-          <span className="font-bold text-[#F5F5F7]">3. Connect &amp; browse</span> — Open popup, confirm{" "}
+          <span className="font-bold text-[#F5F5F7]">3. Connect &amp; browse.</span> Open the popup, confirm{" "}
           <code className="text-white/90">:8019</code>, click <span className="font-semibold text-[#F5F5F7]">Test Connection</span>.
         </div>
       </div>

@@ -160,13 +160,13 @@ export default function HeroSection({
           }
         >
           Your feed is lowkey lying to you. BaitLens checks the title, the thumbnail, and what
-          actually gets said — with{" "}
+          actually gets said, with{" "}
           <span className="font-medium text-white">RoBERTa</span>,{" "}
           <span className="font-medium text-white">SBERT</span>,{" "}
           <span className="font-medium text-white">OCR</span>,{" "}
           <span className="font-medium text-white">NLI</span>, and{" "}
-          <span className="font-medium text-white">Whisper</span> running locally — then shows
-          you the honest version before you waste 14 minutes. No cap.
+          <span className="font-medium text-white">Whisper</span> running on your machine. Then
+          it shows you the honest version, so you do not waste 14 minutes. No cap.
         </p>
 
         <div

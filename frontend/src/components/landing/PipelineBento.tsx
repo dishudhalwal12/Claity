@@ -165,32 +165,32 @@ export default function PipelineBento({
     {
       id: "histgb",
       name: "HistGB",
-      f1: hist ? hist.f1.toFixed(4) : "—",
+      f1: hist ? hist.f1.toFixed(4) : "n/a",
       sub: "Classical Best",
       bg: "#e8632e",
       skirt: "#a33b14",
       Icon: Layers,
-      readout: `HistGradientBoosting: ${hist ? hist.f1.toFixed(4) : "—"} F1 · ${hist ? hist.roc_auc.toFixed(4) : "—"} AUC · ${histAdv ? `${histAdv.accuracy_20}/20` : "—"} on Adversarial-20.`,
+      readout: `HistGradientBoosting: ${hist ? hist.f1.toFixed(4) : "n/a"} F1 · ${hist ? hist.roc_auc.toFixed(4) : "n/a"} AUC · ${histAdv ? `${histAdv.accuracy_20}/20` : "n/a"} on Adversarial-20.`,
     },
     {
       id: "logreg",
       name: "LogReg",
-      f1: logreg ? logreg.f1.toFixed(4) : "—",
+      f1: logreg ? logreg.f1.toFixed(4) : "n/a",
       sub: "Lite Profile",
       bg: "#f0ede6",
       skirt: "#b7b2a6",
       Icon: Sigma,
-      readout: `Logistic Regression: ${logreg ? logreg.f1.toFixed(4) : "—"} F1 · ${logreg ? logreg.roc_auc.toFixed(4) : "—"} AUC · ${logregAdv ? `${logregAdv.accuracy_20}/20` : "—"} on Adversarial-20.`,
+      readout: `Logistic Regression: ${logreg ? logreg.f1.toFixed(4) : "n/a"} F1 · ${logreg ? logreg.roc_auc.toFixed(4) : "n/a"} AUC · ${logregAdv ? `${logregAdv.accuracy_20}/20` : "n/a"} on Adversarial-20.`,
     },
     {
       id: "roberta",
       name: "RoBERTa",
-      f1: roberta?.f1 ? roberta.f1.toFixed(4) : "—",
+      f1: roberta?.f1 ? roberta.f1.toFixed(4) : "n/a",
       sub: `Full · ${robertaAdv ? `${robertaAdv.accuracy_20}/20` : "20/20"} Adv`,
       bg: "#FF2A54",
       skirt: "#9E0F2B",
       Icon: Brain,
-      readout: `RoBERTa-Local: ${roberta?.f1 ? roberta.f1.toFixed(4) : "—"} F1 · ${roberta?.roc_auc ? roberta.roc_auc.toFixed(4) : "—"} AUC · ${robertaAdv ? `${robertaAdv.accuracy_20}/20` : "—"} on Adversarial-20.`,
+      readout: `RoBERTa-Local: ${roberta?.f1 ? roberta.f1.toFixed(4) : "n/a"} F1 · ${roberta?.roc_auc ? roberta.roc_auc.toFixed(4) : "n/a"} AUC · ${robertaAdv ? `${robertaAdv.accuracy_20}/20` : "n/a"} on Adversarial-20.`,
     },
   ];
 
@@ -218,7 +218,7 @@ export default function PipelineBento({
       firstCycleRef.current = false;
       return;
     }
-    setLedMsg(`${led.pct} ${led.label} — 0.55 title · 0.30 visual · 0.15 mismatch.`);
+    setLedMsg(`${led.pct} ${led.label}: 0.55 title, 0.30 visual, 0.15 mismatch.`);
   }, [ledIdx, led.pct, led.label]);
 
   const resetMachine = () => {
@@ -356,7 +356,7 @@ export default function PipelineBento({
             </div>
           </div>
 
-          {/* Tile 3: coral slop meter — grill + rotary knob */}
+          {/* Tile 3: coral slop meter: grill + rotary knob */}
           <div
             className="flex min-h-[300px] flex-col justify-between rounded-[20px] bg-[#f2632c] p-5 text-[#141414]"
             style={{ boxShadow: "inset 0 1px rgba(255,255,255,0.28), inset 0 -2px rgba(0,0,0,0.22), 0 12px 26px rgba(0,0,0,0.35)" }}
@@ -399,13 +399,13 @@ export default function PipelineBento({
                   onChange={(e) => {
                     const v = Number(e.currentTarget.value);
                     setSlop(v);
-                    setUserMsg(`AI Slop sensitivity: ${v}/10 — independent of clickbait risk.`);
+                    setUserMsg(`AI Slop sensitivity: ${v}/10. It never changes the clickbait score.`);
                   }}
                   className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
                 />
               </div>
               <p className="mt-2 max-w-[230px] text-center text-[12px] font-semibold leading-snug text-black/70">
-                {`AI Slop ${slop}/10 — scored independently, never alters clickbait risk.`}
+                {`AI Slop ${slop}/10. Scored on its own. It never changes the clickbait score.`}
               </p>
             </div>
           </div>
@@ -509,7 +509,7 @@ export default function PipelineBento({
                 <button
                   key={jack.id}
                   type="button"
-                  aria-label={`${jack.label} socket — ${jack.route}`}
+                  aria-label={`${jack.label} socket: ${jack.route}`}
                   aria-pressed={activeCable === jack.cable}
                   onClick={() => {
                     setActiveCable(jack.cable);
@@ -526,8 +526,8 @@ export default function PipelineBento({
               ))}
             </div>
             <p className="text-[11.5px] font-semibold leading-relaxed text-black/60">
-              Fusion: R = clip(0.55·S_title + 0.30·S_visual + 0.15·S_mismatch). No transcript?
-              Renormalizes to 0.65/0.35 instead of guessing.
+              Fusion: R = clip(0.55·S_title + 0.30·S_visual + 0.15·S_mismatch). Without a
+              transcript the weights renormalize to 0.65/0.35.
             </p>
           </div>
 
@@ -545,7 +545,7 @@ export default function PipelineBento({
                 aria-label="Toggle flap clock"
                 onClick={() => {
                   setFlapOn((on) => !on);
-                  setUserMsg(flapOn ? "Flap clock idle — toggle to relight the payoff display." : "Payoff clock lit — direct timestamp at 02:39.");
+                  setUserMsg(flapOn ? "Flap clock idle. Toggle it to relight the payoff display." : "Payoff clock lit: direct timestamp at 02:39.");
                 }}
                 className="inline-flex h-6 w-11 items-center rounded-full p-0.5"
                 style={{

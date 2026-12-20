@@ -258,7 +258,7 @@ export default function PlatformGrid({
           </div>
           <div className="mt-auto pt-10">
             <h3 className={TITLE_CLASS}>Channels</h3>
-            <p className={DESC_CLASS}>Aggregated A–F credibility grades, watchlist &amp; recurring tactics.</p>
+            <p className={DESC_CLASS}>Aggregated A-F credibility grades, watchlist &amp; recurring tactics.</p>
             <div className="mt-7">
               <button type="button" onClick={() => go("channels")} className={LINK_CLASS}>
                 Open Channel Tracker <span aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">↗</span>
@@ -277,8 +277,8 @@ export default function PlatformGrid({
               <span className="text-[16px] font-semibold tracking-[-0.02em] text-white">BaitLens</span>
             </div>
             <p className="mt-4 max-w-[420px] text-sm leading-relaxed text-white/55">
-              Local-first clickbait detection and media integrity — titles, thumbnails, and
-              transcripts checked together on your machine.
+              Local-first clickbait detection and media integrity. Titles, thumbnails, and
+              transcripts are checked together on your machine.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => go("analyze")} className="bl-btn bl-btn-primary bl-btn-sm">
@@ -319,7 +319,7 @@ export default function PlatformGrid({
           </div>
         </div>
         <div className="border-t border-[rgba(255,255,255,0.08)] py-5 text-[11px] leading-relaxed text-white/40">
-          Built on open foundations — RoBERTa, all-MiniLM-L6-v2, SQuAD2, DeBERTa-v3 NLI, RapidOCR,
+          Built on open foundations: RoBERTa, all-MiniLM-L6-v2, SQuAD2, DeBERTa-v3 NLI, RapidOCR,
           Faster-Whisper, christinacdl/clickbait_detection_dataset.
         </div>
       </footer>

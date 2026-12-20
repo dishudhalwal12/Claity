@@ -95,8 +95,8 @@ export default function ExtensionInstallModal({
         <p className="mt-4 flex items-start gap-2 text-sm leading-relaxed text-white/75" role="status">
           <FolderOpen size={16} className="mt-0.5 shrink-0 text-[#FF4D6D]" aria-hidden="true" />
           {method === "folder"
-            ? "Saved unpacked folder BaitLens-Extension/ — ready to load, no extraction needed."
-            : "Downloaded baitlens-extension.zip — double-click to extract BaitLens-Extension/ first."}
+            ? "Saved unpacked folder BaitLens-Extension/. Ready to load, no extraction needed."
+            : "Downloaded baitlens-extension.zip. Double-click to extract BaitLens-Extension/ first."}
         </p>
 
         <ol className="mt-5 space-y-3 text-sm text-white/75">
@@ -126,10 +126,10 @@ export default function ExtensionInstallModal({
             />
             <p className="text-sm font-semibold text-white" role="status">
               {backend === "running"
-                ? "Backend Running on :8019 — Ready!"
+                ? "Backend running on :8019. You are ready to scan."
                 : backend === "checking"
                   ? "Checking local backend…"
-                  : "Backend not running yet — start it below"}
+                  : "Backend not running yet. Start it below"}
             </p>
           </div>
           <p className="mt-2 text-[12px] leading-relaxed text-white/55">

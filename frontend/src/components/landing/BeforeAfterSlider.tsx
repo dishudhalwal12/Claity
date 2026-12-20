@@ -199,7 +199,7 @@ export default function BeforeAfterSlider() {
         </div>
       </div>
 
-      {/* Dual-Layer Pixel-Aligned Wipe Stage (no floating badges — grid is unobstructed) */}
+      {/* Dual-Layer Pixel-Aligned Wipe Stage (no floating badges: the grid stays unobstructed) */}
       <div
         ref={stageRef}
         onPointerDown={onStagePointerDown}
@@ -209,7 +209,7 @@ export default function BeforeAfterSlider() {
         className={`relative select-none overflow-hidden bg-[#0F0F12] ${dragging ? "cursor-grabbing" : "cursor-ew-resize"}`}
         style={{ touchAction: "pan-y" }}
       >
-        {/* Bottom Layer: After — BaitLens Cleaned */}
+        {/* Bottom Layer: After (BaitLens Cleaned) */}
         <div className="grid w-full grid-cols-2 gap-x-3 gap-y-4 p-3 sm:p-4 md:grid-cols-4">
           {FEED_SHOWCASE_CARDS.map((card, idx) => (
             <FeedCard
@@ -221,7 +221,7 @@ export default function BeforeAfterSlider() {
           ))}
         </div>
 
-        {/* Top Layer: Before — Clickbait Original */}
+        {/* Top Layer: Before (Clickbait Original) */}
         <div
           className="pointer-events-none absolute inset-0 z-[15] grid h-full w-full grid-cols-2 gap-x-3 gap-y-4 bg-[#0F0F12] p-3 sm:p-4 md:grid-cols-4"
           style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
@@ -269,7 +269,7 @@ export default function BeforeAfterSlider() {
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-white/80">
             <span className="h-2 w-2 rounded-full bg-[#E4E4E7]" aria-hidden="true" />
-            Borderline 40–64%
+            Borderline 40-64%
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-white/80">
             <span className="h-2 w-2 rounded-full bg-[#34D399]" aria-hidden="true" />
