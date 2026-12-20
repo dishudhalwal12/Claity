@@ -301,35 +301,37 @@
   z-index: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(90deg, rgba(214, 173, 242, 0.09) 1px, transparent 1px),
-    linear-gradient(rgba(214, 173, 242, 0.09) 1px, transparent 1px);
+    linear-gradient(90deg, rgba(255, 42, 84, 0.04) 1px, transparent 1px),
+    linear-gradient(rgba(255, 42, 84, 0.04) 1px, transparent 1px);
   background-size: 48px 48px;
   -webkit-mask-image: radial-gradient(68% 58% at 50% 42%, #000 0%, transparent 100%);
   mask-image: radial-gradient(68% 58% at 50% 42%, #000 0%, transparent 100%);
 }
-.bl-beam {
+/* Grainy red-black photographic hero background, melted into OLED black. */
+.bl-hero-bg {
   position: absolute;
-  top: -8px;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: 100%;
-  pointer-events: none;
-  z-index: 1;
-  -webkit-mask-image: linear-gradient(transparent, #000 120px);
-  mask-image: linear-gradient(transparent, #000 120px);
-}
-.bl-beam-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.bl-hero-ambient {
-  position: absolute;
-  left: 0;
-  bottom: -40px;
-  width: 100%;
-  height: 55vh;
-  min-height: 360px;
-  overflow: hidden;
-  pointer-events: none;
+  inset: 0;
   z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: #000000;
+}
+.bl-hero-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: scaleX(-1);
+  filter: saturate(0.95) brightness(0.9);
+}
+.bl-hero-bg-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 62% 46% at 50% 36%, rgba(0, 0, 0, 0.32) 0%, rgba(0, 0, 0, 0) 62%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.28) 16%, rgba(0, 0, 0, 0) 34%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.55) 76%, #000000 96%);
 }
 .bl-hero-line {
   animation: blHeroRise 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -363,7 +365,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .bl-hero-line { animation: none; }
-  .bl-hero-ambient-rise { transition: none !important; }
 }
 
 /* ---------- Before/After wipe ---------- */

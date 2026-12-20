@@ -18,8 +18,6 @@ import BrandLogo from "../BrandLogo";
 import { downloadExtensionZip, installExtension, type InstallMethod } from "../../lib/extensionInstaller";
 import BeforeAfterSlider from "./BeforeAfterSlider";
 import ExtensionInstallModal from "./ExtensionInstallModal";
-import HeroAmbientGlow from "./HeroAmbientGlow";
-import HeroBeamCanvas from "./HeroBeamCanvas";
 
 export default function HeroSection({
   go,
@@ -28,7 +26,6 @@ export default function HeroSection({
   readonly go: (v: View) => void;
   readonly requireAuth?: (action?: () => void) => void;
 }) {
-  const frameRef = useRef<HTMLDivElement>(null);
   const splitRef = useRef<HTMLDivElement>(null);
   const [splitOpen, setSplitOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
@@ -91,11 +88,11 @@ export default function HeroSection({
 
   return (
     <section className="bl-hero" aria-labelledby="hero-heading">
-      <div className="bl-hero-grid" aria-hidden="true" />
-      <HeroAmbientGlow />
-      <div className="bl-beam" aria-hidden="true">
-        <HeroBeamCanvas surfaceRef={frameRef} />
+      <div className="bl-hero-bg" aria-hidden="true">
+        <img src="/hero/bg.webp" alt="" className="bl-hero-bg-img" />
+        <div className="bl-hero-bg-vignette" />
       </div>
+      <div className="bl-hero-grid" aria-hidden="true" />
 
       <div className="relative z-[2] mx-auto flex w-[min(100%,1280px)] flex-col items-center px-[clamp(20px,4vw,48px)] text-center">
         <p className="bl-availability bl-hero-line" style={{ "--bl-hero-line": 0 } as React.CSSProperties}>
@@ -241,7 +238,6 @@ export default function HeroSection({
 
       <div
         id="feed-preview"
-        ref={frameRef}
         className="bl-preview-frame relative z-[2] mx-auto mt-[clamp(56px,7vw,92px)] w-[min(100%,1280px)] scroll-mt-24 px-[clamp(20px,4vw,48px)]"
       >
         <BeforeAfterSlider />
