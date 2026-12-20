@@ -209,6 +209,22 @@ describe("LandingNav", () => {
     fireEvent.click(screen.getByTestId("auth-signin-btn"));
     expect(onSignIn).toHaveBeenCalledTimes(1);
   });
+
+  it("Google sign-in uses the redirect flow (no popup to block)", async () => {
+    const { signInWithRedirect } = await import("firebase/auth");
+    const { useAuth } = await import("../context/AuthContext");
+    function Probe() {
+      const a = useAuth();
+      return (
+        <button onClick={() => void a.signInGoogle()}>
+          google-probe
+        </button>
+      );
+    }
+    withProviders(<Probe />);
+    fireEvent.click(screen.getByRole("button", { name: "google-probe" }));
+    await waitFor(() => expect(vi.mocked(signInWithRedirect)).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe("ExtensionShowcase", () => {

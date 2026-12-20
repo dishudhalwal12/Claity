@@ -5,7 +5,6 @@ import {
   sendPasswordResetEmail,
   getRedirectResult,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
   type User,
@@ -48,12 +47,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     // Complete a redirect-based Google sign-in when returning from Google.
+    // Errors (e.g. unauthorized domain) are surfaced, never swallowed: a
+    // silent failure here looks exactly like "signed in, then signed out".
     if (typeof getRedirectResult === "function") {
       void getRedirectResult(auth)
         .then((result) => {
           if (result?.user) setUser(result.user);
         })
-        .catch(() => undefined);
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error("[BaitLens] getRedirectResult failed:", err);
+          setSyncError(`Google sign-in failed: ${message}`);
+        });
     }
     const unsub = onAuthStateChanged(auth, (next) => {
       setUser(next);
@@ -95,21 +100,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInGoogle = useCallback(async () => {
     if (!auth || !googleProvider) throw new Error("Firebase Auth is not configured in this build.");
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const code = (err as { code?: string } | null)?.code ?? "";
-      const message = err instanceof Error ? err.message : "";
-      if (code === "auth/popup-blocked" || message.includes("popup-blocked")) {
-        // Firefox (and strict popup blockers) kill Firebase's async popup.
-        // A full-page redirect has no popup to block; on return, the
-        // getRedirectResult call in the auth effect signs the user in.
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      }
-      throw err;
-    }
-    setModalOpen(false);
+    // Redirect-first: Firefox blocks Firebase's async popup (it opens after
+    // an iframe load, outside the click gesture), and a failed popup attempt
+    // can poison the redirect credential that follows it. A full-page
+    // redirect has no popup to block. Pending actions/routes survive the
+    // reload via sessionStorage flags consumed by App/Hero/Platform effects.
+    await signInWithRedirect(auth, googleProvider);
   }, []);
 
   const signInEmail = useCallback(async (email: string, password: string) => {

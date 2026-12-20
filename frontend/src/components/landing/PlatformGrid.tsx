@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import BrandLogo from "../BrandLogo";
 import type { View } from "../../App";
@@ -109,13 +110,26 @@ export default function PlatformGrid({
   const robertaF1 = ev.transformer_test_split?.f1 ? ev.transformer_test_split.f1.toFixed(4) : "0.9855";
   const advScore = ev.adversarial_benchmark_20?.roberta_transformer?.accuracy_20 ?? 20;
 
+  const authCtx = useOptionalAuth();
+
   const gatedCopy = () => {
     const run = () => { void copyCommand(); };
-    if (requireAuth) requireAuth(run);
-    else run();
+    if (requireAuth) {
+      try {
+        window.sessionStorage.setItem("baitlens_pending_copy", "1");
+      } catch {
+        // storage unavailable: in-memory queue covers email flows.
+      }
+      requireAuth(run);
+    } else run();
   };
 
   const copyCommand = async () => {
+    try {
+      window.sessionStorage.removeItem("baitlens_pending_copy");
+    } catch {
+      // storage unavailable
+    }
     try {
       await navigator.clipboard.writeText("./setup_and_run.sh");
       setCopiedCmd(true);
@@ -124,6 +138,20 @@ export default function PlatformGrid({
       // Clipboard may be blocked in non-HTTPS contexts; keep button usable.
     }
   };
+
+  // Resume a pending copy after a full-page redirect sign-in.
+  useEffect(() => {
+    if (!authCtx?.user) return;
+    try {
+      if (window.sessionStorage.getItem("baitlens_pending_copy")) {
+        window.sessionStorage.removeItem("baitlens_pending_copy");
+        void copyCommand();
+      }
+    } catch {
+      // storage unavailable
+    }
+    // copyCommand is re-created per render; resume should fire once per sign-in.
+  }, [authCtx?.user]);
 
   return (
     <section className="mx-auto w-[min(100%,1280px)] px-[clamp(20px,4vw,48px)] py-[clamp(72px,9vw,120px)]" aria-labelledby="platform-heading">

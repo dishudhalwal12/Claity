@@ -7,7 +7,7 @@ import BrandLogo from "./BrandLogo";
 type AuthMode = "signin" | "signup";
 
 export default function AuthModal() {
-  const { modalOpen, closeModal, configured, signInGoogle, signInEmail, signUpEmail, resetPassword } = useAuth();
+  const { modalOpen, closeModal, configured, syncError, signInGoogle, signInEmail, signUpEmail, resetPassword } = useAuth();
   const [mode, setMode] = useState<AuthMode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -255,6 +255,11 @@ export default function AuthModal() {
                 </div>
               </label>
 
+              {syncError && !error && (
+                <p role="alert" className="rounded-xl border border-[#e3b866]/40 bg-[#e3b866]/10 px-3 py-2 text-xs text-[#e3b866]">
+                  {syncError}
+                </p>
+              )}
               {error && (
                 <p role="alert" className="rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
                   {error}

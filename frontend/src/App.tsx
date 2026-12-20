@@ -100,18 +100,31 @@ export default function App() {
     };
   }, [handleShareText]);
 
+  const requestPalette = useCallback(() => {
+    if (!user) {
+      try {
+        window.sessionStorage.setItem("baitlens_pending_palette", "1");
+      } catch {
+        // storage unavailable: in-memory queue covers email sign-in.
+      }
+      requireAuth(() => setPaletteOpen(true));
+      return;
+    }
+    setPaletteOpen(true);
+  }, [user, requireAuth]);
+
   // Cmd+K / Ctrl+K global command palette (gated behind sign-in).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (!user) requireAuth(() => setPaletteOpen(true));
+        if (!user) requestPalette();
         else setPaletteOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [user, requireAuth]);
+  }, [user, requestPalette]);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -134,6 +147,12 @@ export default function App() {
   const go = useCallback(
     (v: View) => {
       if (v !== "landing" && !user) {
+        // Persist across a full-page Google redirect (memory queue dies on reload).
+        try {
+          window.sessionStorage.setItem("baitlens_pending_route", v);
+        } catch {
+          // storage unavailable: in-memory queue still covers email sign-in.
+        }
         requireAuth(() => goDirect(v));
         return;
       }
@@ -165,6 +184,23 @@ export default function App() {
         const target = pendingRouteRef.current;
         pendingRouteRef.current = null;
         goDirect(target);
+      } else {
+        // Survive a full-page redirect sign-in (memory queue was lost).
+        try {
+          const stored = window.sessionStorage.getItem("baitlens_pending_route");
+          const storedPalette = window.sessionStorage.getItem("baitlens_pending_palette");
+          if (storedPalette) {
+            window.sessionStorage.removeItem("baitlens_pending_palette");
+            setPaletteOpen(true);
+          }
+          if (stored === "analyze" || stored === "history" || stored === "channels" || stored === "benchmarks" || stored === "report") {
+            window.sessionStorage.removeItem("baitlens_pending_route");
+            goDirect(stored);
+            return;
+          }
+        } catch {
+          // storage unavailable: nothing to resume.
+        }
       }
       return;
     }
@@ -193,7 +229,7 @@ export default function App() {
           onSignIn={openModal}
           onLogout={() => void logout()}
           onOpenLibrary={() => setLibraryOpen(true)}
-          onOpenPalette={() => requireAuth(() => setPaletteOpen(true))}
+          onOpenPalette={requestPalette}
         />
       ) : (
       <header
@@ -229,7 +265,7 @@ export default function App() {
             <BackendStatusPill />
             <button
               type="button"
-              onClick={() => requireAuth(() => setPaletteOpen(true))}
+              onClick={requestPalette}
               aria-label="Open command palette"
               className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-white/70 hover:bg-white/[0.08] hover:text-white sm:flex"
             >

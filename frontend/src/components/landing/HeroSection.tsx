@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { View } from "../../App";
 import BrandLogo from "../BrandLogo";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { downloadExtensionZip, installExtension, type InstallMethod } from "../../lib/extensionInstaller";
 import BeforeAfterSlider from "./BeforeAfterSlider";
 import ExtensionInstallModal from "./ExtensionInstallModal";
@@ -32,7 +33,14 @@ export default function HeroSection({
   const [installOpen, setInstallOpen] = useState<boolean>(false);
   const [installMethod, setInstallMethod] = useState<InstallMethod>("zip");
 
+  const authCtx = useOptionalAuth();
+
   const doInstall = async () => {
+    try {
+      window.sessionStorage.removeItem("baitlens_pending_install");
+    } catch {
+      // storage unavailable
+    }
     try {
       const method = await installExtension();
       setInstallMethod(method);
@@ -45,9 +53,29 @@ export default function HeroSection({
   };
 
   const handleChromeExtension = () => {
-    if (requireAuth) requireAuth(() => { void doInstall(); });
-    else void doInstall();
+    if (requireAuth) {
+      try {
+        window.sessionStorage.setItem("baitlens_pending_install", "1");
+      } catch {
+        // storage unavailable: in-memory queue covers email flows.
+      }
+      requireAuth(() => { void doInstall(); });
+    } else void doInstall();
   };
+
+  // Resume a pending install after a full-page redirect sign-in.
+  useEffect(() => {
+    if (!authCtx?.user) return;
+    try {
+      if (window.sessionStorage.getItem("baitlens_pending_install")) {
+        window.sessionStorage.removeItem("baitlens_pending_install");
+        void doInstall();
+      }
+    } catch {
+      // storage unavailable
+    }
+    // doInstall is re-created per render; resume should fire once per sign-in.
+  }, [authCtx?.user]);
 
   useEffect(() => {
     if (!splitOpen) return;
