@@ -8,7 +8,7 @@
  *    top-level BaitLens-Extension/ folder for Firefox/Safari downloads.
  * Pure Node stdlib — no dependencies.
  */
-import { cpSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +27,13 @@ const RUNTIME_FILES = [
   "popup.js",
   "styles.css",
 ];
+
+// On Vercel CLI uploads only frontend/ is present (no ../extension): keep the
+// committed prebuilt outputs in public/extension-files + the zip as-is.
+if (!existsSync(extDir)) {
+  console.warn(`bundle-extension: extension source not found at ${extDir} — keeping committed bundle outputs`);
+  process.exit(0);
+}
 
 const iconFiles = readdirSync(join(extDir, "icons"))
   .filter((f) => statSync(join(extDir, "icons", f)).isFile())

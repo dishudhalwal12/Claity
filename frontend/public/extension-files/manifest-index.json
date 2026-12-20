@@ -1,0 +1,14 @@
+[
+  "manifest.json",
+  "background.js",
+  "anti_clickbait.js",
+  "page_bridge.js",
+  "player_sticker.js",
+  "popup.html",
+  "popup.js",
+  "styles.css",
+  "icons/icon128.png",
+  "icons/icon16.png",
+  "icons/icon32.png",
+  "icons/icon48.png"
+]
