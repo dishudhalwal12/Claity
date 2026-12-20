@@ -196,7 +196,7 @@ describe("SavedLibraryModal merge (A6)", () => {
 });
 
 describe("ExtensionInstallModal gesture safety (A8)", () => {
-  it("never calls showDirectoryPicker on open; zip download does not either", async () => {
+  it("never calls showDirectoryPicker on open; zip is a native download anchor", async () => {
     const picker = vi.fn(async () => {
       throw new Error("picker must only run from the folder button");
     });
@@ -206,7 +206,10 @@ describe("ExtensionInstallModal gesture safety (A8)", () => {
     expect(screen.getByRole("button", { name: /Save Unpacked Folder/i })).toBeInTheDocument();
     expect(picker).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Download \.zip Package/i }));
+    const zipLink = screen.getByRole("link", { name: /Download \.zip Package/i });
+    expect(zipLink).toHaveAttribute("href", "/baitlens-extension.zip");
+    expect(zipLink).toHaveAttribute("download", "baitlens-extension.zip");
+    fireEvent.click(zipLink);
     expect(picker).not.toHaveBeenCalled();
     expect(await screen.findByText(/Downloaded baitlens-extension\.zip/i)).toBeInTheDocument();
     expect(picker).not.toHaveBeenCalled();

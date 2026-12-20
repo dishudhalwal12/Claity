@@ -47,7 +47,9 @@ export function downloadExtensionZip(): void {
   a.download = "baitlens-extension.zip";
   document.body.appendChild(a);
   a.click();
-  a.remove();
+  // Defer removal: some browsers cancel a download whose anchor is detached
+  // in the same task as the click.
+  window.setTimeout(() => a.remove(), 1000);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Download, FolderDown, X, Zap } from "lucide-react";
-import { downloadExtensionZip, installExtension, type InstallMethod } from "../../lib/extensionInstaller";
+import { installExtension, type InstallMethod } from "../../lib/extensionInstaller";
 
 type BackendState = "checking" | "running" | "down" | "skipped-hosted";
 
@@ -92,11 +92,6 @@ export default function ExtensionInstallModal({
     }
   };
 
-  const handleDownloadZip = () => {
-    downloadExtensionZip();
-    setSavedMethod("zip");
-  };
-
   const copy = async (key: string, value: string) => {
     setCopyError(null);
     try {
@@ -159,14 +154,19 @@ export default function ExtensionInstallModal({
               {saving ? "Saving folder…" : "Save Unpacked Folder (BaitLens-Extension/)"}
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleDownloadZip}
+          {/* Native anchor (not a JS-created click): user-gesture downloads
+              pass popup/ad blockers that intercept script-created anchors,
+              and right-click → "Save link as" works too. JS only updates
+              the status copy after the click. */}
+          <a
+            href="/baitlens-extension.zip"
+            download="baitlens-extension.zip"
+            onClick={() => setSavedMethod("zip")}
             className={canSaveFolder ? "btn-ghost py-2 text-sm" : "btn-primary py-2 text-sm"}
           >
             <Download size={15} aria-hidden="true" />
             Download .zip Package
-          </button>
+          </a>
         </div>
         {saveError && (
           <p className="mt-3 text-xs leading-relaxed text-[#FF8FA3]" role="alert">
