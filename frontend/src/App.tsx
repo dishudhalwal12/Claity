@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScanSearch, History, BarChart3, GraduationCap, ShieldAlert, Command, LogOut, Bookmark } from "lucide-react";
 import BrandLogo from "./components/BrandLogo";
+import SignInWall from "./components/SignInWall";
 import Landing from "./views/Landing";
 import Analyze from "./views/Analyze";
 import Batch from "./views/Batch";
@@ -47,8 +48,10 @@ const NAV_TABS: { id: View; label: string; mobileLabel: string; icon: typeof Sca
 ];
 
 export default function App() {
-  const { user, openModal, logout, cloudSynced } = useAuth();
+  const { user, openModal, logout, cloudSynced, requireAuth, signInGoogle, loading: authLoading } = useAuth();
   const initialRef = useRef(resolveInitialRoute());
+  const pendingYtRef = useRef<string | undefined>(initialRef.current.redirectedSearch);
+  const pendingRouteRef = useRef<View | null>(null);
   const [view, setView] = useState<View>(initialRef.current.view);
   const [shareText, setShareText] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -58,13 +61,9 @@ export default function App() {
   const lastShare = useRef<LastShare | null>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  // Critical contract: preserve /?yt=<url> and rewrite immediately to /app?yt=<url>.
-  useEffect(() => {
-    if (initialRef.current.redirectedSearch) {
-      window.history.replaceState({}, "", `/app${initialRef.current.redirectedSearch}`);
-      initialRef.current.redirectedSearch = undefined;
-    }
-  }, []);
+  // /?yt=<url> deep links are preserved in pendingYtRef and rewritten to
+  // /app?yt=<url> the moment authentication resolves (signed-in users go
+  // straight through; signed-out visitors complete sign-in first).
 
   const handleShareText = useCallback((text: string | null | undefined) => {
     if (!text) return;
@@ -101,17 +100,18 @@ export default function App() {
     };
   }, [handleShareText]);
 
-  // Cmd+K / Ctrl+K global command palette.
+  // Cmd+K / Ctrl+K global command palette (gated behind sign-in).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPaletteOpen((o) => !o);
+        if (!user) requireAuth(() => setPaletteOpen(true));
+        else setPaletteOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [user, requireAuth]);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -122,12 +122,25 @@ export default function App() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, [userMenuOpen]);
 
-  const go = useCallback((v: View) => {
+  const goDirect = useCallback((v: View) => {
     setView(v);
     setUserMenuOpen(false);
     window.history.pushState({}, "", PATHS[v]);
     window.scrollTo({ top: 0 });
   }, []);
+
+  // Sign-in wall: every workspace route requires a verified Firebase user.
+  // Signed-out navigation queues the destination and resumes after sign-in.
+  const go = useCallback(
+    (v: View) => {
+      if (v !== "landing" && !user) {
+        requireAuth(() => goDirect(v));
+        return;
+      }
+      goDirect(v);
+    },
+    [user, requireAuth, goDirect],
+  );
 
   const triggerRescan = useCallback(
     (url: string) => {
@@ -136,6 +149,27 @@ export default function App() {
     },
     [go],
   );
+
+  // Resume direct gated visits and ?yt= deep links once auth resolves.
+  useEffect(() => {
+    if (authLoading) return;
+    if (user) {
+      if (pendingYtRef.current) {
+        const search = pendingYtRef.current;
+        pendingYtRef.current = undefined;
+        pendingRouteRef.current = null;
+        window.history.replaceState({}, "", `/app${search}`);
+        setView("analyze");
+        window.scrollTo({ top: 0 });
+      } else if (pendingRouteRef.current) {
+        const target = pendingRouteRef.current;
+        pendingRouteRef.current = null;
+        goDirect(target);
+      }
+      return;
+    }
+    if (view !== "landing") pendingRouteRef.current = view;
+  }, [user, authLoading, view, goDirect]);
 
   useEffect(() => {
     const onPop = () => setView(resolveInitialRoute().view);
@@ -159,7 +193,7 @@ export default function App() {
           onSignIn={openModal}
           onLogout={() => void logout()}
           onOpenLibrary={() => setLibraryOpen(true)}
-          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenPalette={() => requireAuth(() => setPaletteOpen(true))}
         />
       ) : (
       <header
@@ -195,7 +229,7 @@ export default function App() {
             <BackendStatusPill />
             <button
               type="button"
-              onClick={() => setPaletteOpen(true)}
+              onClick={() => requireAuth(() => setPaletteOpen(true))}
               aria-label="Open command palette"
               className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-white/70 hover:bg-white/[0.08] hover:text-white sm:flex"
             >
@@ -264,12 +298,22 @@ export default function App() {
       )}
 
       <main key={view} className="pb-24 lg:pb-12">
-        {view === "landing" && <Landing go={go} />}
-        {view === "analyze" && <Analyze rescanUrl={rescanUrl} onClearRescan={() => setRescanUrl(null)} />}
-        {view === "history" && <Batch />}
-        {view === "channels" && <Channels onRescanUrl={triggerRescan} />}
-        {view === "benchmarks" && <Benchmarks />}
-        {view === "report" && <Report go={go} />}
+        {view !== "landing" && !authLoading && !user ? (
+          <SignInWall onBack={() => goDirect("landing")} onSignIn={openModal} onGoogle={signInGoogle} />
+        ) : view !== "landing" && authLoading ? (
+          <div className="flex min-h-[60vh] items-center justify-center text-sm text-white/55" role="status">
+            Loading BaitLens…
+          </div>
+        ) : (
+          <>
+            {view === "landing" && <Landing go={go} requireAuth={requireAuth} />}
+            {view === "analyze" && <Analyze rescanUrl={rescanUrl} onClearRescan={() => setRescanUrl(null)} />}
+            {view === "history" && <Batch />}
+            {view === "channels" && <Channels onRescanUrl={triggerRescan} />}
+            {view === "benchmarks" && <Benchmarks />}
+            {view === "report" && <Report go={go} />}
+          </>
+        )}
       </main>
 
       <nav

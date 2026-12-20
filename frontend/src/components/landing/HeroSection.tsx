@@ -21,7 +21,13 @@ import ExtensionInstallModal from "./ExtensionInstallModal";
 import HeroAmbientGlow from "./HeroAmbientGlow";
 import HeroBeamCanvas from "./HeroBeamCanvas";
 
-export default function HeroSection({ go }: { readonly go: (v: View) => void }) {
+export default function HeroSection({
+  go,
+  requireAuth,
+}: {
+  readonly go: (v: View) => void;
+  readonly requireAuth?: (action?: () => void) => void;
+}) {
   const frameRef = useRef<HTMLDivElement>(null);
   const splitRef = useRef<HTMLDivElement>(null);
   const [splitOpen, setSplitOpen] = useState<boolean>(false);
@@ -29,7 +35,7 @@ export default function HeroSection({ go }: { readonly go: (v: View) => void }) 
   const [installOpen, setInstallOpen] = useState<boolean>(false);
   const [installMethod, setInstallMethod] = useState<InstallMethod>("zip");
 
-  const handleChromeExtension = async () => {
+  const doInstall = async () => {
     try {
       const method = await installExtension();
       setInstallMethod(method);
@@ -39,6 +45,11 @@ export default function HeroSection({ go }: { readonly go: (v: View) => void }) 
       setInstallMethod("zip");
     }
     setInstallOpen(true);
+  };
+
+  const handleChromeExtension = () => {
+    if (requireAuth) requireAuth(() => { void doInstall(); });
+    else void doInstall();
   };
 
   useEffect(() => {
@@ -148,14 +159,14 @@ export default function HeroSection({ go }: { readonly go: (v: View) => void }) 
             } as React.CSSProperties
           }
         >
-          Check YouTube titles, thumbnails, and transcripts together using{" "}
+          Your feed is lowkey lying to you. BaitLens checks the title, the thumbnail, and what
+          actually gets said — with{" "}
           <span className="font-medium text-white">RoBERTa</span>,{" "}
           <span className="font-medium text-white">SBERT</span>,{" "}
           <span className="font-medium text-white">OCR</span>,{" "}
           <span className="font-medium text-white">NLI</span>, and{" "}
-          <span className="font-medium text-white">Whisper</span> in one local workspace. Clean
-          clickbait feeds, extract timestamped spoilers, and ask grounded questions — free for
-          personal use.
+          <span className="font-medium text-white">Whisper</span> running locally — then shows
+          you the honest version before you waste 14 minutes. No cap.
         </p>
 
         <div
@@ -202,7 +213,16 @@ export default function HeroSection({ go }: { readonly go: (v: View) => void }) 
                   </button>
                 );
               })}
-              <button type="button" className="bl-split-menu-item" role="menuitem" onClick={() => void copyScript()}>
+              <button
+                type="button"
+                className="bl-split-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setSplitOpen(false);
+                  if (requireAuth) requireAuth(() => { void copyScript(); });
+                  else void copyScript();
+                }}
+              >
                 {copied ? (
                   <Check size={16} aria-hidden="true" className="text-[#61c985]" />
                 ) : (

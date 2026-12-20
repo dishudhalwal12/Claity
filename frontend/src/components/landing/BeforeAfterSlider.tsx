@@ -261,7 +261,7 @@ export default function BeforeAfterSlider() {
 
       {/* Footer Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#131317] px-4 py-2.5 text-xs text-white/55">
-        <p>Drag the handle to compare raw clickbait packaging vs. BaitLens cleaned titles, frames, and verdict badges.</p>
+        <p>Drag the handle. Left is the cooked thumbnail begging for the click. Right is what the video actually delivers.</p>
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-white/80">
             <span className="h-2 w-2 rounded-full bg-[#EF4444]" aria-hidden="true" />

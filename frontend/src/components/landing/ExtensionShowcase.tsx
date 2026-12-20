@@ -53,7 +53,8 @@ export default function ExtensionShowcase() {
           Right inside YouTube.
         </h2>
         <p className="mt-[22px] max-w-[620px] text-[16px] leading-[1.55] text-[#dcdcdc]">
-          Runs directly on your home feed and inside the fullscreen video player without leaving the tab.
+          The feed gets cleaned before you even hover. Open a video and the verdict drawer rides
+          along — even in fullscreen, where most tools give up.
         </p>
       </div>
 

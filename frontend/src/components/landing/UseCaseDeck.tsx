@@ -215,11 +215,10 @@ export default function UseCaseDeck({ go }: { readonly go: (v: View) => void }) 
           <br />
           for every viewer.
         </h2>
-        <p className="mt-6 text-lg font-semibold text-white">What BaitLens checks — and who it&apos;s built for.</p>
+        <p className="mt-6 text-lg font-semibold text-white">Four kinds of people. One shared enemy: the 14-minute yap.</p>
         <p className="mt-3 max-w-[440px] text-[16px] leading-[1.55] text-[#dcdcdc]">
-          Compare YouTube titles, thumbnails, and transcripts before you spend twenty minutes
-          watching. Run offline models on your machine, jump straight to the answer, and export
-          verifiable reports.
+          BaitLens reads the title, the thumbnail, and the transcript before you commit. You get
+          the spoiler, the receipts, and scores that don&apos;t flinch — offline, on your machine.
         </p>
 
         <div className="mt-7 flex flex-wrap gap-3">

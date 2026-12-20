@@ -96,16 +96,24 @@ export default function PlatformGrid({
   go,
   ev,
   isLive,
+  requireAuth,
 }: {
   readonly go: (v: View) => void;
   readonly ev: BenchmarkData;
   readonly isLive: boolean;
+  readonly requireAuth?: (action?: () => void) => void;
 }) {
   const [androidOpen, setAndroidOpen] = useState<boolean>(false);
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
 
   const robertaF1 = ev.transformer_test_split?.f1 ? ev.transformer_test_split.f1.toFixed(4) : "0.9855";
   const advScore = ev.adversarial_benchmark_20?.roberta_transformer?.accuracy_20 ?? 20;
+
+  const gatedCopy = () => {
+    const run = () => { void copyCommand(); };
+    if (requireAuth) requireAuth(run);
+    else run();
+  };
 
   const copyCommand = async () => {
     try {
@@ -139,7 +147,7 @@ export default function PlatformGrid({
           </div>
           <div className="mt-auto pt-10">
             <h3 className={TITLE_CLASS}>Web Analyzer</h3>
-            <p className={DESC_CLASS}>YouTube, article URL, headline &amp; side-by-side comparison.</p>
+            <p className={DESC_CLASS}>Titles, thumbnails, and transcripts scored together. Bring receipts.</p>
             <div className="mt-7 flex flex-wrap gap-x-7 gap-y-2.5">
               <button type="button" onClick={() => go("analyze")} className={LINK_CLASS}>
                 Open Analyzer <span aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">↗</span>
@@ -183,7 +191,7 @@ export default function PlatformGrid({
             <div className="mt-7">
               <button
                 type="button"
-                onClick={() => void copyCommand()}
+                onClick={gatedCopy}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#141414] px-3.5 py-2 text-xs font-bold text-[#f5f5f7] hover:bg-black/85"
               >
                 {copiedCmd ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
@@ -297,7 +305,7 @@ export default function PlatformGrid({
               <ul className="mt-4 space-y-2.5 text-sm font-medium text-white/70">
                 <li><button type="button" className="hover:text-white" onClick={() => scrollToId("feed-preview")}>Feed Preview</button></li>
                 <li><button type="button" className="hover:text-white" onClick={() => scrollToId("extension")}>Extension</button></li>
-                <li><button type="button" className="hover:text-white" onClick={() => void copyCommand()}>Install Guide</button></li>
+                <li><button type="button" className="hover:text-white" onClick={gatedCopy}>Install Guide</button></li>
               </ul>
             </nav>
             <nav aria-label="Research">

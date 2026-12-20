@@ -30,7 +30,7 @@ float vnoise(vec2 p) {
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 4; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; }
+  for (int i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; }
   return v;
 }
 
@@ -44,24 +44,33 @@ void main() {
   // Gentle animated streaks travelling down the beam (kept subtle so the
   // column reads as smooth volumetric light, not a distorted ribbon).
   float streak = 0.9 + 0.14 * sin(p.y * 0.06 - uTime * 1.8 + 0.6 * sin(dx * 0.03 + uTime * 0.15));
-  float coreW = mix(20.0, 110.0, pow(t, 1.5));
+  // Parabolic flare: the column widens smoothly as it nears the surface,
+  // like liquid light pouring onto a glass tabletop (not a rigid triangle).
+  float widen = 26000.0 / pow(abs(p.y - sy) + 40.0, 1.35);
+  float coreW = min(mix(20.0, 110.0, pow(t, 1.5)) + widen, 300.0);
   float haloW = mix(220.0, 640.0, pow(t, 1.25));
   float core = gauss(dx / coreW);
   float halo = gauss(dx / haloW) * 0.42;
   float fadeBelow = 1.0 - smoothstep(sy - 30.0, sy + 46.0, p.y);
   float beam = (core * 1.05 + halo) * streak * fadeBelow;
   // Billowing mist plumes around the shaft, stronger toward the lower hero.
-  float mist = fbm(vec2(p.x * 0.0035 - uTime * 0.06, p.y * 0.0035 - uTime * 0.04))
+  float mist = fbm(vec2(p.x * 0.0035 - uTime * 0.045, p.y * 0.0035 - uTime * 0.03))
              * gauss(dx / 420.0)
              * (0.3 + 0.7 * t)
              * (1.0 - smoothstep(sy - 60.0, sy + 140.0, p.y));
+  // Top nozzle bloom: light originates from a soft corona at the top chrome.
+  vec2 nozzleC = vec2(bx, uResolution.y * 0.03);
+  vec2 nd = p - nozzleC;
+  float nozzleSigma = uResolution.y * 0.09;
+  float nozzle = exp(-dot(nd, nd) / (2.0 * nozzleSigma * nozzleSigma));
+  float corner = exp(-length(p - vec2(uSurface.z, sy)) / 190.0) * step(sy - 4.0, p.y) * step(p.y, sy + 90.0);
 
   // Horizontal splash / rim flare where the beam lands on the frame top edge.
   float dy = p.y - sy;
-  float pool = gauss(dy / 34.0);
-  float hx = smoothstep(uSurface.x - 170.0, uSurface.x + 90.0, p.x)
-           * (1.0 - smoothstep(uSurface.z - 90.0, uSurface.z + 170.0, p.x));
-  float prox = gauss(dx / 230.0);
+  float pool = gauss(dy / 30.0);
+  float hx = smoothstep(uSurface.x - 260.0, uSurface.x + 120.0, p.x)
+           * (1.0 - smoothstep(uSurface.z - 120.0, uSurface.z + 260.0, p.x));
+  float prox = gauss(dx / 360.0);
   float splash = pool * hx * (0.3 + 0.95 * prox);
   float wrap = gauss((p.y - (sy + 12.0)) / 30.0) * hx * prox * step(uSurface.x, p.x) * step(p.x, uSurface.z);
   float spill = exp(-max(p.y - sy, 0.0) / 52.0) * gauss(dx / 95.0)
@@ -71,8 +80,10 @@ void main() {
   vec3 bodyTint = mix(uTint, vec3(0.42, 0.043, 0.133), t * 0.55);
   vec3 col = bodyTint * (halo * 0.55 + splash * 0.85 + wrap * 0.55 + spill * 0.4 + mist * 0.6)
            + mix(uTint, white, 0.72) * core * 1.15
-           + white * splash * prox * 0.55;
-  float alpha = clamp(beam + splash * 0.9 + wrap * 0.5 + mist * 0.32, 0.0, 1.0) * uIntensity;
+           + white * splash * prox * 0.55
+           + white * nozzle * 1.1
+           + uTint * corner * 0.55;
+  float alpha = clamp(beam + splash * 0.9 + wrap * 0.5 + mist * 0.32 + nozzle * 0.8 + corner * 0.45, 0.0, 1.0) * uIntensity;
   outColor = vec4(col * alpha * uIntensity, alpha);
 }
 `;
@@ -91,6 +102,7 @@ interface FallbackGeom {
   readonly top: number;
   readonly left: number;
   readonly width: number;
+  readonly height: number;
 }
 
 export default function HeroBeamCanvas({
@@ -101,7 +113,7 @@ export default function HeroBeamCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [fallback, setFallback] = useState<boolean>(false);
-  const [fbGeom, setFbGeom] = useState<FallbackGeom>({ beamX: 0, top: 0, left: 0, width: 0 });
+  const [fbGeom, setFbGeom] = useState<FallbackGeom>({ beamX: 0, top: 0, left: 0, width: 0, height: 0 });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -225,6 +237,7 @@ export default function HeroBeamCanvas({
           top: m.surface[1],
           left: m.surface[0],
           width: Math.max(0, m.surface[2] - m.surface[0]),
+          height: m.ch,
         });
         return;
       }
@@ -302,24 +315,36 @@ export default function HeroBeamCanvas({
           <div
             className="absolute top-0"
             style={{
-              left: fbGeom.beamX - 150,
-              width: 300,
+              left: fbGeom.beamX - 220,
+              width: 440,
               height: Math.max(fbGeom.top, 1),
               background:
                 "linear-gradient(90deg, transparent 0%, rgba(255,42,84,0.35) 42%, rgba(255,255,255,0.92) 50%, rgba(255,42,84,0.35) 58%, transparent 100%)",
-              filter: "blur(6px)",
+              filter: "blur(10px)",
             }}
           />
           <div
             className="absolute rounded-[100%]"
             style={{
-              left: fbGeom.left - 60,
-              top: fbGeom.top - 34,
-              width: fbGeom.width + 120,
-              height: 68,
+              left: fbGeom.beamX - 170,
+              top: Math.max(0, fbGeom.height * 0.03 - 70),
+              width: 340,
+              height: 140,
+              background:
+                "radial-gradient(ellipse at center, rgba(255,244,246,0.9) 0%, rgba(255,42,84,0.45) 45%, transparent 72%)",
+              filter: "blur(12px)",
+            }}
+          />
+          <div
+            className="absolute rounded-[100%]"
+            style={{
+              left: fbGeom.left - 160,
+              top: fbGeom.top - 45,
+              width: fbGeom.width + 320,
+              height: 90,
               background:
                 "radial-gradient(ellipse at center, rgba(255,255,255,0.85) 0%, rgba(255,42,84,0.4) 42%, transparent 72%)",
-              filter: "blur(10px)",
+              filter: "blur(12px)",
             }}
           />
         </>

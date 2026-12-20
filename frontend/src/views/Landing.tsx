@@ -9,7 +9,13 @@ import UseCaseDeck from "../components/landing/UseCaseDeck";
 import ExtensionShowcase from "../components/landing/ExtensionShowcase";
 import PlatformGrid from "../components/landing/PlatformGrid";
 
-export default function Landing({ go }: { go: (v: View) => void }) {
+export default function Landing({
+  go,
+  requireAuth,
+}: {
+  go: (v: View) => void;
+  requireAuth?: (action?: () => void) => void;
+}) {
   const benchQuery = useQuery({
     queryKey: ["benchmarks"],
     queryFn: api.benchmarks,
@@ -22,11 +28,11 @@ export default function Landing({ go }: { go: (v: View) => void }) {
 
   return (
     <div className="bl-landing -mb-24 pb-24 lg:-mb-12 lg:pb-12">
-      <HeroSection go={go} />
+      <HeroSection go={go} requireAuth={requireAuth} />
       <PipelineBento ev={ev} isLive={isLive} />
       <UseCaseDeck go={go} />
       <ExtensionShowcase />
-      <PlatformGrid go={go} ev={ev} isLive={isLive} />
+      <PlatformGrid go={go} ev={ev} isLive={isLive} requireAuth={requireAuth} />
     </div>
   );
 }

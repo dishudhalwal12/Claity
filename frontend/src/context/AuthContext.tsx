@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -22,6 +22,7 @@ interface AuthContextValue {
   openModal: () => void;
   closeModal: () => void;
   signInGoogle: () => Promise<void>;
+  requireAuth: (action?: () => void) => void;
   signInEmail: (email: string, password: string) => Promise<void>;
   signUpEmail: (email: string, password: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
@@ -36,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [cloudSynced, setCloudSynced] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!auth) {
@@ -46,6 +48,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsub = onAuthStateChanged(auth, (next) => {
       setUser(next);
       setLoading(false);
+      if (next && pendingActionRef.current) {
+        const resume = pendingActionRef.current;
+        pendingActionRef.current = null;
+        resume();
+      }
       if (next && db) {
         ensureUserDoc(next.uid, {
           displayName: next.displayName,
@@ -99,6 +106,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await sendPasswordResetEmail(auth, email);
   }, []);
 
+  const requireAuth = useCallback(
+    (action?: () => void) => {
+      if (user) {
+        action?.();
+        return;
+      }
+      pendingActionRef.current = action ?? null;
+      setModalOpen(true);
+    },
+    [user],
+  );
+
   const logout = useCallback(async () => {
     setCloudSynced(false);
     setSyncError(null);
@@ -121,8 +140,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signUpEmail,
       resetPassword,
       logout,
+      requireAuth,
     }),
-    [user, loading, cloudSynced, syncError, modalOpen, signInGoogle, signInEmail, signUpEmail, resetPassword, logout],
+    [user, loading, cloudSynced, syncError, modalOpen, signInGoogle, signInEmail, signUpEmail, resetPassword, logout, requireAuth],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -525,8 +525,9 @@ export default function PipelineBento({
                 />
               ))}
             </div>
-            <p className="text-[11.5px] font-semibold text-black/60">
-              Click a socket to highlight its signal route.
+            <p className="text-[11.5px] font-semibold leading-relaxed text-black/60">
+              Fusion: R = clip(0.55·S_title + 0.30·S_visual + 0.15·S_mismatch). No transcript?
+              Renormalizes to 0.65/0.35 instead of guessing.
             </p>
           </div>
 

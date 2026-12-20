@@ -92,7 +92,12 @@ export default function AuthModal() {
     try {
       await signInGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-in failed.");
+      const msg = err instanceof Error ? err.message : "Google sign-in failed.";
+      setError(
+        msg.includes("popup-blocked") || msg.includes("cancelled-popup-request")
+          ? "Popup was blocked or closed. Allow popups for this site, or use email sign-in below."
+          : msg,
+      );
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "../App";
 import BeforeAfterSlider from "../components/landing/BeforeAfterSlider";
@@ -23,8 +23,57 @@ function withProviders(ui: React.ReactElement) {
   );
 }
 
+const authState = vi.hoisted(() => ({
+  user: null as null | {
+    uid: string;
+    displayName: string;
+    email: string;
+    photoURL: string | null;
+    getIdToken: () => Promise<string>;
+  },
+  callback: null as ((u: unknown) => void) | null,
+}));
+
+const FAKE_USER = {
+  uid: "test-uid",
+  displayName: "Test User",
+  email: "test@baitlens.local",
+  photoURL: null,
+  getIdToken: async () => "mock-token",
+};
+
+vi.mock("firebase/auth", () => ({
+  getAuth: () => ({}),
+  GoogleAuthProvider: class MockGoogleProvider {},
+  onAuthStateChanged: (_auth: unknown, cb: (u: unknown) => void) => {
+    authState.callback = cb;
+    cb(authState.user);
+    return () => undefined;
+  },
+  createUserWithEmailAndPassword: vi.fn(async () => ({ user: authState.user })),
+  signInWithEmailAndPassword: vi.fn(async () => ({ user: authState.user })),
+  signInWithPopup: vi.fn(async () => ({ user: authState.user })),
+  signOut: vi.fn(async () => undefined),
+  sendPasswordResetEmail: vi.fn(async () => undefined),
+}));
+
+vi.mock("firebase/firestore", () => ({
+  getFirestore: () => ({}),
+  doc: (..._args: unknown[]) => ({}),
+  collection: (..._args: unknown[]) => ({}),
+  setDoc: vi.fn(async () => undefined),
+  addDoc: vi.fn(async () => ({ id: "mock-doc" })),
+  getDoc: vi.fn(async () => ({ exists: () => false, data: () => ({}) })),
+  getDocs: vi.fn(async () => ({ docs: [] })),
+  query: (...args: unknown[]) => args[0],
+  orderBy: () => ({}),
+  serverTimestamp: () => ({}),
+}));
+
 beforeEach(() => {
   window.history.pushState({}, "", "/");
+  authState.user = null;
+  authState.callback = null;
   vi.restoreAllMocks();
 });
 
@@ -219,9 +268,61 @@ describe("Landing + /?yt= redirect + AuthModal", () => {
     vi.stubGlobal("fetch", fetchMock);
     window.history.pushState({}, "", "/?yt=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ");
     withProviders(<App />);
+    // Signed out: the deep link is held behind the sign-in wall, not dropped.
+    expect(
+      await screen.findByRole("heading", { name: /Sign in to access BaitLens Workspace/i }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+    act(() => authState.callback?.(FAKE_USER));
     await waitFor(() => expect(window.location.pathname).toBe("/app"));
     expect(window.location.search).toContain("yt=");
     expect(await screen.findByRole("heading", { name: "Analyze" })).toBeInTheDocument();
+  });
+});
+
+describe("Sign-In Wall", () => {
+  it.each(["/app", "/batch", "/channels", "/benchmarks", "/report"])(
+    "blocks direct visit to %s while signed out",
+    async (path) => {
+      window.history.pushState({}, "", path);
+      withProviders(<App />);
+      expect(
+        await screen.findByRole("heading", { name: /Sign in to access BaitLens Workspace/i }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Analyze" })).not.toBeInTheDocument();
+      cleanup();
+    },
+  );
+
+  it("signed-in direct visit to /app renders the workspace", async () => {
+    authState.user = FAKE_USER;
+    window.history.pushState({}, "", "/app");
+    withProviders(<App />);
+    expect(await screen.findByRole("heading", { name: "Analyze" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /Sign in to access BaitLens Workspace/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("Launch Analyzer opens the sign-in modal instead of routing", async () => {
+    withProviders(<App />);
+    fireEvent.click((await screen.findAllByRole("button", { name: /Launch Analyzer/ }))[0]);
+    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("Chrome Extension opens the sign-in modal instead of installing", async () => {
+    withProviders(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Chrome Extension/ }));
+    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("Copy setup script is gated behind sign-in", async () => {
+    withProviders(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /More analyzer options/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Copy \.\/setup_and_run\.sh/ }));
+    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
   });
 });
 
