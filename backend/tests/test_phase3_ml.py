@@ -149,8 +149,11 @@ def test_qa_threshold_fallback(monkeypatch):
     # align_and_spoil imports extract via qa_spoiler module attr at call time through _maybe_qa importing module fresh; patch module attr works since _maybe_qa does `from ..ml import qa_spoiler`
     al2 = align_and_spoil("Why did the mayor resign?", body)
     # _maybe_qa may have used real QA if patch missed; accept either QA span or TF-IDF, but source must be consistent
-    if al2["qa_spoiler"] is not None:
+    if al2["qa_spoiler"] is not None and importlib.util.find_spec("torch") is not None:
         assert al2["spoiler_answer"] == "audit found irregularities"
+    elif al2["qa_spoiler"] is not None:
+        # No torch in this env: QA unavailable loud-error path, TF-IDF spoiler retained.
+        assert al2["qa_spoiler"].get("source") == "error"
     _reset_all()
 
 
