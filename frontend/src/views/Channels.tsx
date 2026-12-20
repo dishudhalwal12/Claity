@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Pin, RefreshCw, Search } from "lucide-react";
 import { api } from "../api/client";
 import { OfflineApiCard, VerdictPill } from "../components/shared";
-import { loadWatchlist, toggleWatchlistChannel } from "../lib/collections";
+import { loadWatchlist as loadLocalWatchlist, saveLocalWatchlist, toggleWatchlistChannel } from "../lib/collections";
+import { loadWatchlist as loadCloudWatchlist, pinWatchlist, unpinWatchlist } from "../lib/userStore";
 import { useAuth } from "../context/AuthContext";
 
 function gradeClass(grade: "A" | "B" | "C" | "D" | "F"): string {
@@ -17,7 +18,49 @@ export default function Channels({ onRescanUrl }: { onRescanUrl: (url: string) =
   const uid = user?.uid ?? "guest";
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [watchlist, setWatchlist] = useState<string[]>(() => loadWatchlist(uid));
+  const [watchlist, setWatchlist] = useState<string[]>(() => loadLocalWatchlist(uid));
+  const [watchlistNotice, setWatchlistNotice] = useState<string | null>(null);
+
+  // A11: merge cloud watchlist (Firestore) with the uid-scoped local list so
+  // pins work on signed-in devices and survive offline with local fallback.
+  useEffect(() => {
+    let cancelled = false;
+    const local = loadLocalWatchlist(uid);
+    setWatchlist(local);
+    if (!user) return;
+    void loadCloudWatchlist(user.uid)
+      .then((cloud) => {
+        if (cancelled || cloud.length === 0) return;
+        const merged = [...cloud];
+        for (const name of local) {
+          if (!merged.some((c) => c.toLowerCase() === name.toLowerCase())) merged.push(name);
+        }
+        saveLocalWatchlist(uid, merged);
+        setWatchlist(merged);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setWatchlistNotice(
+            `Cloud watchlist unavailable (${e instanceof Error ? e.message : String(e)}) — showing local pins.`,
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, user]);
+
+  const togglePin = (channelName: string) => {
+    const wasPinned = watchlist.some((c) => c.toLowerCase() === channelName.toLowerCase());
+    setWatchlist(toggleWatchlistChannel(channelName, uid));
+    if (!user) return;
+    const sync = wasPinned ? unpinWatchlist(user.uid, channelName) : pinWatchlist(user.uid, { channel: channelName });
+    void sync.catch((e: unknown) => {
+      setWatchlistNotice(
+        `Pin saved locally — cloud sync failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    });
+  };
   const [onlyPinned, setOnlyPinned] = useState(false);
 
   const q = useQuery({
@@ -81,6 +124,11 @@ export default function Channels({ onRescanUrl }: { onRescanUrl: (url: string) =
         </button>
       </div>
 
+      {watchlistNotice && (
+        <p className="mb-4 rounded-xl border border-[#FF6B84]/40 bg-[#FF6B84]/10 px-3 py-2 text-xs text-[#FF8FA3]" role="alert">
+          {watchlistNotice}
+        </p>
+      )}
       {q.isError && <OfflineApiCard onRetry={() => void q.refetch()} />}
       {q.isLoading && <p className="text-sm text-white/55">Loading channel summaries…</p>}
 
@@ -116,7 +164,7 @@ export default function Channels({ onRescanUrl }: { onRescanUrl: (url: string) =
                   <button
                     type="button"
                     aria-pressed={isPinned}
-                    onClick={() => setWatchlist(toggleWatchlistChannel(ch.channel_name, uid))}
+                    onClick={() => togglePin(ch.channel_name)}
                     className={`chip ${isPinned ? "tab-frosted" : "hover:bg-white/10"}`}
                   >
                     <Pin size={12} /> {isPinned ? "Pinned" : "Pin"}

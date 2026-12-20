@@ -217,8 +217,8 @@
     full.target = "_blank";
     full.rel = "noopener";
     // Full report lives in the BaitLens web app for this video.
-    chrome.storage.local.get({ webUrl: "http://localhost:5173" }, (s) => {
-      const webUrl = String((s && s.webUrl) || "http://localhost:5173").replace(/\/+$/, "");
+    chrome.storage.local.get({ webUrl: "https://baitlens-rose.vercel.app" }, (s) => {
+      const webUrl = String((s && s.webUrl) || "https://baitlens-rose.vercel.app").replace(/\/+$/, "");
       full.href = `${webUrl}/?yt=${encodeURIComponent(location.href)}`;
     });
     actions.appendChild(full);

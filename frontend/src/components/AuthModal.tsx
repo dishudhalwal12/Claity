@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Eye, EyeOff, Lock, Mail, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import AuthErrorBanner from "./AuthErrorBanner";
 import BrandLogo from "./BrandLogo";
 
 type AuthMode = "signin" | "signup";
 
 export default function AuthModal() {
-  const { modalOpen, closeModal, configured, syncError, signInGoogle, signInEmail, signUpEmail, resetPassword } = useAuth();
+  const { modalOpen, closeModal, configured, syncError, modalHint, signInGoogle, signInEmail, signUpEmail, resetPassword } =
+    useAuth();
   const [mode, setMode] = useState<AuthMode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -92,12 +94,11 @@ export default function AuthModal() {
     try {
       await signInGoogle();
     } catch (err) {
+      // popup-closed/cancelled are handled inside signInGoogle and surfaced
+      // via the persistent authError banner; anything reaching here also
+      // feeds the banner, so keep the inline copy short.
       const msg = err instanceof Error ? err.message : "Google sign-in failed.";
-      setError(
-        msg.includes("popup-blocked") || msg.includes("cancelled-popup-request")
-          ? "Popup was blocked or closed. Allow popups for this site, or use email sign-in below."
-          : msg,
-      );
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -148,6 +149,11 @@ export default function AuthModal() {
             <p className="mt-1 text-xs text-white/55">
               Optional account for saved collections. Scanning works without signing in.
             </p>
+            {modalHint && (
+              <p className="mt-1 text-xs font-semibold text-[#FF8FA3]" role="status">
+                {modalHint}
+              </p>
+            )}
           </div>
           <button
             ref={firstInputRef}
@@ -159,6 +165,10 @@ export default function AuthModal() {
             <X size={16} />
           </button>
           </div>
+        </div>
+
+        <div className="mb-3">
+          <AuthErrorBanner />
         </div>
 
         {!configured ? (

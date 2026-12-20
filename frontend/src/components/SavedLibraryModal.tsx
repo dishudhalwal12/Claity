@@ -1,17 +1,44 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Trash2, X } from "lucide-react";
-import { api, ApiError } from "../api/client";
+import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { deleteLocalItem, loadLocalSaved } from "../lib/collections";
+import { loadCollections, type StoredCollectionItem } from "../lib/userStore";
 import type { SavedScanItem } from "../types";
 import { VerdictPill } from "./shared";
 
+function firestoreToSaved(item: StoredCollectionItem): SavedScanItem {
+  const scanId = item.scanId != null && /^\d+$/.test(item.scanId) ? Number(item.scanId) : null;
+  return {
+    id: item.id,
+    scan_id: scanId,
+    collection: item.collectionName,
+    headline: item.title,
+    source: item.videoId ? `https://youtu.be/${item.videoId}` : "",
+    channel: item.channel,
+    risk_score: item.riskScore,
+    verdict: item.verdict,
+    payload: {},
+    created_at: item.savedAt ?? "",
+    sync_mode: "cloud",
+  };
+}
+
+function dedupeKey(item: SavedScanItem): string {
+  return `${item.headline.trim().toLowerCase()}|${item.collection}|${item.source}|${item.risk_score}`;
+}
+
+/**
+ * A6: merge Backend + Firestore + local uid-scoped storage, deduplicated, so
+ * saved items never vanish when the backend is offline. Backend entries win
+ * ties (they carry the canonical payload), then Firestore, then local.
+ */
 export default function SavedLibraryModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user } = useAuth();
   const uid = user?.uid ?? "guest";
   const [items, setItems] = useState<SavedScanItem[]>([]);
-  const [syncMode, setSyncMode] = useState<"cloud" | "local">("local");
+  const [cloudAvailable, setCloudAvailable] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -19,24 +46,41 @@ export default function SavedLibraryModal({ open, onClose }: { open: boolean; on
     let cancelled = false;
     setLoading(true);
     void (async () => {
+      const merged: SavedScanItem[] = [];
+      const seen = new Set<string>();
+      const pushAll = (list: readonly SavedScanItem[]) => {
+        for (const item of list) {
+          const key = dedupeKey(item);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(item);
+        }
+      };
+      let anyCloud = false;
       if (user) {
         try {
           const res = await api.savedList();
           if (!cancelled) {
-            setItems(res.items.map((x) => ({ ...x, sync_mode: "cloud" })));
-            setSyncMode("cloud");
-            setLoading(false);
-            return;
+            pushAll(res.items.map((x) => ({ ...x, sync_mode: "cloud" as const })));
+            anyCloud = true;
           }
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 503)) {
-            // Fall through honestly to local browser sync when backend Auth is unavailable.
+        } catch {
+          // Backend offline/unauthenticated — Firestore + local still merge.
+        }
+        try {
+          const stored = await loadCollections(user.uid);
+          if (!cancelled) {
+            pushAll(stored.map(firestoreToSaved));
+            if (stored.length > 0) anyCloud = true;
           }
+        } catch {
+          // Firestore unavailable — local items below still show.
         }
       }
       if (!cancelled) {
-        setItems(loadLocalSaved(uid));
-        setSyncMode("local");
+        pushAll(loadLocalSaved(uid));
+        setItems(merged);
+        setCloudAvailable(anyCloud);
         setLoading(false);
       }
     })();
@@ -57,11 +101,19 @@ export default function SavedLibraryModal({ open, onClose }: { open: boolean; on
   if (!open) return null;
 
   const remove = async (id: number | string) => {
-    if (syncMode === "cloud" && user) {
-      await api.savedDelete(id);
-      setItems((prev) => prev.filter((x) => x.id !== id));
-    } else {
-      setItems(deleteLocalItem(uid, id));
+    const item = items.find((x) => x.id === id);
+    setItems((prev) => prev.filter((x) => x.id !== id));
+    if (typeof id === "string" && id.startsWith("local-")) {
+      deleteLocalItem(uid, id);
+      return;
+    }
+    if (item?.sync_mode === "cloud" && user) {
+      try {
+        await api.savedDelete(id);
+      } catch {
+        // Backend copy may already be gone; local cleanup below is enough.
+      }
+      deleteLocalItem(uid, id);
     }
   };
 
@@ -77,7 +129,7 @@ export default function SavedLibraryModal({ open, onClose }: { open: boolean; on
           <div>
             <h2 className="text-lg font-bold text-[#F5F5F7]">Saved Library</h2>
             <p className="text-xs text-white/55">
-              {syncMode === "cloud" ? "Synced via Firebase Auth" : "Local browser sync"}
+              {cloudAvailable ? "Backend + cloud + local, merged" : "Local browser sync"}
             </p>
           </div>
           <button

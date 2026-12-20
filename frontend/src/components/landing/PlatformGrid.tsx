@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useOptionalAuth } from "../../context/AuthContext";
-import { ArrowRight, Check, Copy } from "lucide-react";
+import { ArrowRight, Copy } from "lucide-react";
 import BrandLogo from "../BrandLogo";
+import LocalLauncherPanel from "../LocalLauncherPanel";
+import ExtensionInstallModal from "./ExtensionInstallModal";
 import type { View } from "../../App";
 import type { BenchmarkData } from "./PipelineBento";
 
@@ -105,52 +107,87 @@ export default function PlatformGrid({
   readonly requireAuth?: (action?: () => void) => void;
 }) {
   const [androidOpen, setAndroidOpen] = useState<boolean>(false);
-  const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
 
   const robertaF1 = ev.transformer_test_split?.f1 ? ev.transformer_test_split.f1.toFixed(4) : "0.9855";
   const advScore = ev.adversarial_benchmark_20?.roberta_transformer?.accuracy_20 ?? 20;
 
   const authCtx = useOptionalAuth();
+  const [launcherOpen, setLauncherOpen] = useState<boolean>(false);
+  const [installOpen, setInstallOpen] = useState<boolean>(false);
 
+  const openLauncherReady = () => {
+    try {
+      window.sessionStorage.removeItem("baitlens_pending_copy");
+    } catch {
+      // storage unavailable
+    }
+    setLauncherOpen(true);
+  };
+
+  const openInstallReady = () => {
+    try {
+      window.sessionStorage.removeItem("baitlens_pending_install");
+    } catch {
+      // storage unavailable
+    }
+    setInstallOpen(true);
+  };
+
+  // A7 SOP: sign-in success opens the Local Launcher panel; the clipboard is
+  // written only from the panel's own Copy button click. Never auto-copy.
   const gatedCopy = () => {
-    const run = () => { void copyCommand(); };
+    if (authCtx?.user) {
+      setLauncherOpen(true);
+      return;
+    }
     if (requireAuth) {
       try {
         window.sessionStorage.setItem("baitlens_pending_copy", "1");
       } catch {
         // storage unavailable: in-memory queue covers email flows.
       }
-      requireAuth(run);
-    } else run();
-  };
-
-  const copyCommand = async () => {
-    try {
-      window.sessionStorage.removeItem("baitlens_pending_copy");
-    } catch {
-      // storage unavailable
-    }
-    try {
-      await navigator.clipboard.writeText("./setup_and_run.sh");
-      setCopiedCmd(true);
-      window.setTimeout(() => setCopiedCmd(false), 2000);
-    } catch {
-      // Clipboard may be blocked in non-HTTPS contexts; keep button usable.
+      authCtx?.openModal("Sign in to get the local launcher command");
+      requireAuth(openLauncherReady);
+    } else {
+      setLauncherOpen(true);
     }
   };
 
-  // Resume a pending copy after a full-page redirect sign-in.
+  // A12 SOP: Install Extension goes through the exact same sign-in wall as
+  // the Hero Chrome Extension button, then opens the Ready install modal.
+  // The folder picker only ever runs from that modal's button click (A8).
+  const gatedInstall = () => {
+    if (authCtx?.user) {
+      setInstallOpen(true);
+      return;
+    }
+    if (requireAuth) {
+      try {
+        window.sessionStorage.setItem("baitlens_pending_install", "1");
+      } catch {
+        // storage unavailable: in-memory queue covers email flows.
+      }
+      authCtx?.openModal("Sign in to download the BaitLens Chrome Extension");
+      requireAuth(openInstallReady);
+    } else {
+      setInstallOpen(true);
+    }
+  };
+
+  // Resume pending actions after sign-in by opening Ready panels only.
   useEffect(() => {
     if (!authCtx?.user) return;
     try {
       if (window.sessionStorage.getItem("baitlens_pending_copy")) {
-        window.sessionStorage.removeItem("baitlens_pending_copy");
-        void copyCommand();
+        openLauncherReady();
+      }
+      if (window.sessionStorage.getItem("baitlens_pending_install")) {
+        openInstallReady();
       }
     } catch {
       // storage unavailable
     }
-    // copyCommand is re-created per render; resume should fire once per sign-in.
+    // Resume should fire once per sign-in.
   }, [authCtx?.user]);
 
   return (
@@ -197,7 +234,7 @@ export default function PlatformGrid({
             <h3 className={TITLE_CLASS}>Chrome</h3>
             <p className={DESC_CLASS}>Feed cleaner, caption bridge &amp; fullscreen Q&amp;A sticker.</p>
             <div className="mt-7 flex flex-wrap gap-x-7 gap-y-2.5">
-              <button type="button" onClick={() => scrollToId("extension")} className={LINK_CLASS}>
+              <button type="button" onClick={gatedInstall} className={LINK_CLASS}>
                 Install Extension <span aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">↗</span>
               </button>
               <button type="button" onClick={() => scrollToId("feed-preview")} className={LINK_CLASS}>
@@ -222,8 +259,8 @@ export default function PlatformGrid({
                 onClick={gatedCopy}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#141414] px-3.5 py-2 text-xs font-bold text-[#f5f5f7] hover:bg-black/85"
               >
-                {copiedCmd ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                {copiedCmd ? "Copied ✓" : "Copy ./setup_and_run.sh"}
+                <Copy size={13} aria-hidden="true" />
+                Copy ./setup_and_run.sh
               </button>
             </div>
           </div>
@@ -351,6 +388,8 @@ export default function PlatformGrid({
           Faster-Whisper, christinacdl/clickbait_detection_dataset.
         </div>
       </footer>
+      <LocalLauncherPanel open={launcherOpen} onClose={() => setLauncherOpen(false)} />
+      <ExtensionInstallModal open={installOpen} onClose={() => setInstallOpen(false)} />
     </section>
   );
 }

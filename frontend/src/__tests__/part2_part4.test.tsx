@@ -10,7 +10,7 @@ import LandingNav from "../components/landing/LandingNav";
 import HistoryAnalytics from "../components/HistoryAnalytics";
 import Channels from "../views/Channels";
 import { AuthProvider } from "../context/AuthContext";
-import { validateApiOverride } from "../api/client";
+import { resolveApiBase, validateApiOverride } from "../api/client";
 import { BENCHMARK_SNAPSHOT } from "../data/benchmarkSnapshot";
 import type { ChannelsSummaryResponse, ScanRecord } from "../types";
 
@@ -50,6 +50,8 @@ vi.mock("firebase/auth", () => ({
     cb(authState.user);
     return () => undefined;
   },
+  browserLocalPersistence: {},
+  setPersistence: vi.fn(async () => undefined),
   createUserWithEmailAndPassword: vi.fn(async () => ({ user: authState.user })),
   signInWithEmailAndPassword: vi.fn(async () => ({ user: authState.user })),
   signInWithPopup: vi.fn(async () => ({ user: authState.user })),
@@ -72,6 +74,7 @@ vi.mock("firebase/firestore", () => ({
   doc: (..._args: unknown[]) => ({}),
   collection: (..._args: unknown[]) => ({}),
   setDoc: vi.fn(async () => undefined),
+  deleteDoc: vi.fn(async () => undefined),
   addDoc: vi.fn(async () => ({ id: "mock-doc" })),
   getDoc: vi.fn(async () => ({ exists: () => false, data: () => ({}) })),
   getDocs: vi.fn(async () => ({ docs: [] })),
@@ -88,12 +91,52 @@ beforeEach(() => {
 });
 
 describe("validateApiOverride", () => {
-  it("accepts https and localhost/127.0.0.1 only", () => {
+  it("accepts https, loopback, and private-LAN http; rejects public http", () => {
     expect(validateApiOverride("https://baitlens-api.example.com/").ok).toBe(true);
     expect(validateApiOverride("http://localhost:8019").ok).toBe(true);
     expect(validateApiOverride("http://127.0.0.1:8019").ok).toBe(true);
+    expect(validateApiOverride("http://192.168.1.20:8019").ok).toBe(true);
+    expect(validateApiOverride("http://10.0.0.5:8019").ok).toBe(true);
+    expect(validateApiOverride("http://172.20.0.5:8019").ok).toBe(true);
+    expect(validateApiOverride("http://172.32.0.5:8019").ok).toBe(false);
+    expect(validateApiOverride("http://8.8.8.8:8019").ok).toBe(false);
     expect(validateApiOverride("http://evil.example.com").ok).toBe(false);
     expect(validateApiOverride("javascript:alert(1)").ok).toBe(false);
+  });
+
+  it("resolveApiBase: public https without env/override is unconfigured_hosted (zero loopback fetch)", () => {
+    const res = resolveApiBase({
+      location: { protocol: "https:", hostname: "baitlens-rose.vercel.app" },
+      envUrl: undefined,
+      override: null,
+    });
+    expect(res).toEqual({ mode: "unconfigured_hosted", base: "" });
+  });
+
+  it("resolveApiBase: LAN page host auto-derives :8019 on the same host (A4)", () => {
+    const res = resolveApiBase({
+      location: { protocol: "http:", hostname: "192.168.1.20" },
+      envUrl: "http://localhost:8019",
+      override: null,
+    });
+    expect(res).toEqual({ mode: "local", base: "http://192.168.1.20:8019" });
+  });
+
+  it("resolveApiBase: override wins, then env on public https", () => {
+    expect(
+      resolveApiBase({
+        location: { protocol: "https:", hostname: "baitlens-rose.vercel.app" },
+        envUrl: "https://api.example.com",
+        override: "http://192.168.1.9:8019",
+      }),
+    ).toEqual({ mode: "override", base: "http://192.168.1.9:8019" });
+    expect(
+      resolveApiBase({
+        location: { protocol: "https:", hostname: "baitlens-rose.vercel.app" },
+        envUrl: "https://api.example.com/",
+        override: null,
+      }),
+    ).toEqual({ mode: "env", base: "https://api.example.com" });
   });
 });
 
@@ -210,8 +253,27 @@ describe("LandingNav", () => {
     expect(onSignIn).toHaveBeenCalledTimes(1);
   });
 
-  it("Google sign-in uses the redirect flow (no popup to block)", async () => {
-    const { signInWithRedirect } = await import("firebase/auth");
+  it("Google sign-in is popup-first and does not redirect on success", async () => {
+    const { signInWithPopup, signInWithRedirect } = await import("firebase/auth");
+    const { useAuth } = await import("../context/AuthContext");
+    function Probe() {
+      const a = useAuth();
+      return (
+        <button onClick={() => void a.signInGoogle()}>
+          google-probe
+        </button>
+      );
+    }
+    withProviders(<Probe />);
+    fireEvent.click(screen.getByRole("button", { name: "google-probe" }));
+    await waitFor(() => expect(vi.mocked(signInWithPopup)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(signInWithRedirect)).not.toHaveBeenCalled();
+  });
+
+  it("Google sign-in falls back to redirect only on auth/popup-blocked", async () => {
+    const { signInWithPopup, signInWithRedirect } = await import("firebase/auth");
+    const blocked = Object.assign(new Error("popup blocked"), { code: "auth/popup-blocked" });
+    vi.mocked(signInWithPopup).mockRejectedValueOnce(blocked);
     const { useAuth } = await import("../context/AuthContext");
     function Probe() {
       const a = useAuth();
@@ -224,6 +286,29 @@ describe("LandingNav", () => {
     withProviders(<Probe />);
     fireEvent.click(screen.getByRole("button", { name: "google-probe" }));
     await waitFor(() => expect(vi.mocked(signInWithRedirect)).toHaveBeenCalledTimes(1));
+    expect(window.sessionStorage.getItem("baitlens_oauth_redirect_pending")).toBe("1");
+  });
+
+  it("popup-closed-by-user surfaces a visible authError banner", async () => {
+    const { signInWithPopup } = await import("firebase/auth");
+    const closed = Object.assign(new Error("closed"), { code: "auth/popup-closed-by-user" });
+    vi.mocked(signInWithPopup).mockRejectedValueOnce(closed);
+    const { useAuth } = await import("../context/AuthContext");
+    function Probe() {
+      const a = useAuth();
+      return (
+        <>
+          <button onClick={() => void a.signInGoogle()}>google-probe</button>
+          {a.authError ? <div data-testid="probe-auth-error">{a.authError.message} [{a.authError.code}]</div> : null}
+        </>
+      );
+    }
+    withProviders(<Probe />);
+    fireEvent.click(screen.getByRole("button", { name: "google-probe" }));
+    expect(await screen.findByTestId("probe-auth-error")).toHaveTextContent(
+      "Sign-in window was closed before finishing",
+    );
+    expect(screen.getByTestId("probe-auth-error")).toHaveTextContent("[auth/popup-closed-by-user]");
   });
 });
 
@@ -446,5 +531,53 @@ describe("Channels view", () => {
     expect(screen.getByText("Quarterly transit report")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Re-scan/i }));
     expect(onRescan).toHaveBeenCalledWith("https://youtu.be/abcdefghijk");
+  });
+});
+
+describe("Auth error visibility + pending lifecycle (A1, A13, A14)", () => {
+  it("getRedirectResult rejection renders the top-level auth error banner with code + retry", async () => {
+    const { getRedirectResult } = await import("firebase/auth");
+    const failure = Object.assign(new Error("domain not authorized"), {
+      code: "auth/unauthorized-domain",
+    });
+    vi.mocked(getRedirectResult).mockRejectedValueOnce(failure);
+    withProviders(<App />);
+    const banner = await screen.findByTestId("auth-error-banner");
+    expect(banner).toHaveTextContent("auth/unauthorized-domain");
+    expect(screen.getByTestId("auth-error-retry")).toBeInTheDocument();
+  });
+
+  it("closing AuthModal clears pending session flags so later sign-in fires nothing stale (A14)", async () => {
+    withProviders(<App />);
+    fireEvent.click((await screen.findAllByRole("button", { name: /Launch Analyzer/ }))[0]);
+    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
+    expect(window.sessionStorage.getItem("baitlens_pending_route")).toBe("analyze");
+    fireEvent.click(screen.getByRole("button", { name: /Close sign in modal/i }));
+    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    expect(window.sessionStorage.getItem("baitlens_pending_route")).toBeNull();
+    expect(window.sessionStorage.getItem("baitlens_pending_install")).toBeNull();
+    expect(window.sessionStorage.getItem("baitlens_pending_copy")).toBeNull();
+    expect(window.sessionStorage.getItem("baitlens_pending_palette")).toBeNull();
+  });
+
+  it("explicit navigation back to landing clears the queued route (A13)", async () => {
+    window.history.pushState({}, "", "/app");
+    withProviders(<App />);
+    expect(await screen.findByText(/Sign in to access BaitLens Workspace/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Back to Landing Page/i }));
+    expect(await screen.findByText(/Your feed is lowkey lying/i)).toBeInTheDocument();
+    act(() => {
+      authState.callback?.(FAKE_USER);
+    });
+    // Still on landing after auth resolves — no stale jump to /app.
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    expect(screen.getByText(/Your feed is lowkey lying/i)).toBeInTheDocument();
+  });
+
+  it("PlatformGrid Install Extension enforces the same sign-in wall as Hero (A12)", async () => {
+    withProviders(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Install Extension/i }));
+    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
   });
 });

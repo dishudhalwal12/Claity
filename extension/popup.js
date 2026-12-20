@@ -92,7 +92,7 @@ function send(msg) {
 const state = {
   currentTabUrl: "",
   currentTabId: null,
-  webUrl: "http://localhost:5173",
+  webUrl: "https://baitlens-rose.vercel.app",
   apiUrl: "http://localhost:8019",
 };
 
@@ -164,7 +164,7 @@ function saveSettings(showStatus) {
   if (apiKey) llmConfig.api_key = apiKey;
   if (els.inpBaseUrl && els.inpBaseUrl.value.trim()) llmConfig.base_url = els.inpBaseUrl.value.trim();
   state.apiUrl = els.inpApiUrl.value.trim().replace(/\/+$/, "") || "http://localhost:8019";
-  state.webUrl = els.inpWebUrl.value.trim().replace(/\/+$/, "") || "http://localhost:5173";
+  state.webUrl = els.inpWebUrl.value.trim().replace(/\/+$/, "") || "https://baitlens-rose.vercel.app";
   chrome.storage.local.set({
     apiUrl: state.apiUrl,
     webUrl: state.webUrl,
@@ -374,8 +374,19 @@ function buildPopup() {
   els.inpWebUrl = document.createElement("input");
   els.inpWebUrl.id = "inpWebUrl";
   els.inpWebUrl.type = "text";
-  els.inpWebUrl.placeholder = "http://localhost:5173";
+  els.inpWebUrl.placeholder = "https://baitlens-rose.vercel.app";
   body.appendChild(field("Web App URL", els.inpWebUrl));
+  body.appendChild(el("div", "hint", "Used by Open Full Report. Defaults to the hosted web app so reports work without the dev server."));
+  const webPresetRow = el("div", "btn-row");
+  const btnLocalWeb = el("button", "secondary", "Use Local :5173");
+  btnLocalWeb.type = "button";
+  btnLocalWeb.addEventListener("click", () => { els.inpWebUrl.value = "http://localhost:5173"; });
+  const btnHostedWeb = el("button", "secondary", "Use Hosted App");
+  btnHostedWeb.type = "button";
+  btnHostedWeb.addEventListener("click", () => { els.inpWebUrl.value = "https://baitlens-rose.vercel.app"; });
+  webPresetRow.appendChild(btnLocalWeb);
+  webPresetRow.appendChild(btnHostedWeb);
+  body.appendChild(webPresetRow);
 
   els.inpBaseUrl = document.createElement("input");
   els.inpBaseUrl.id = "inpBaseUrl";
@@ -409,7 +420,7 @@ function init() {
   buildPopup();
   chrome.storage.local.get(
     {
-      apiUrl: "http://localhost:8019", webUrl: "http://localhost:5173",
+      apiUrl: "http://localhost:8019", webUrl: "https://baitlens-rose.vercel.app",
       antiClickbaitEnabled: true, stickerEnabled: true, llmConfig: null,
       replaceNonSubmittedThumbnails: true, formatNonSubmittedTitles: true,
     },

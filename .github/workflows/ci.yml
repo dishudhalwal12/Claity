@@ -51,6 +51,9 @@ jobs:
       - name: Production build (includes extension bundling)
         working-directory: frontend
         run: npm run build
+      - name: Live smoke check (headless Chromium vs production)
+        working-directory: frontend
+        run: node scripts/smoke-check.mjs --base https://baitlens-rose.vercel.app
 
   extension-and-security-hygiene:
     runs-on: ubuntu-latest

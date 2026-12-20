@@ -523,8 +523,8 @@
       open.appendChild(label);
       open.addEventListener("click", (e) => {
         e.preventDefault(); e.stopPropagation();
-        chrome.storage.local.get({ webUrl: "http://localhost:5173" }, (s) => {
-          const webUrl = String(s.webUrl || "http://localhost:5173").replace(/\/+$/, "");
+        chrome.storage.local.get({ webUrl: "https://baitlens-rose.vercel.app" }, (s) => {
+          const webUrl = String(s.webUrl || "https://baitlens-rose.vercel.app").replace(/\/+$/, "");
           if (/^https?:\/\//i.test(webUrl)) {
             window.open(`${webUrl}/?yt=${encodeURIComponent(location.href)}`, "_blank", "noopener,noreferrer");
           }

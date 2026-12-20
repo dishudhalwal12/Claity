@@ -12,6 +12,7 @@ import ShareResult from "./views/ShareResult";
 import BackendStatusPill from "./components/BackendStatusPill";
 import LandingNav from "./components/landing/LandingNav";
 import AuthModal from "./components/AuthModal";
+import AuthErrorBanner from "./components/AuthErrorBanner";
 import CommandPalette from "./components/CommandPalette";
 import SavedLibraryModal from "./components/SavedLibraryModal";
 import { useAuth } from "./context/AuthContext";
@@ -136,6 +137,15 @@ export default function App() {
   }, [userMenuOpen]);
 
   const goDirect = useCallback((v: View) => {
+    // A13: explicit navigation home cancels any queued post-auth route.
+    if (v === "landing") {
+      pendingRouteRef.current = null;
+      try {
+        window.sessionStorage.removeItem("baitlens_pending_route");
+      } catch {
+        // storage unavailable
+      }
+    }
     setView(v);
     setUserMenuOpen(false);
     window.history.pushState({}, "", PATHS[v]);
@@ -221,12 +231,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      <AuthErrorBanner />
       {view === "landing" ? (
         <LandingNav
           go={go}
           user={user}
           cloudSynced={cloudSynced}
-          onSignIn={openModal}
+          onSignIn={() => openModal()}
           onLogout={() => void logout()}
           onOpenLibrary={() => setLibraryOpen(true)}
           onOpenPalette={requestPalette}
@@ -322,7 +333,7 @@ export default function App() {
               <button
                 type="button"
                 data-testid="auth-signin-btn"
-                onClick={openModal}
+                onClick={() => openModal()}
                 className="rounded-full border border-white/15 bg-[#F5F5F7] px-3 py-1.5 text-xs font-bold text-[#07070A] hover:opacity-90"
               >
                 Sign In
@@ -335,7 +346,7 @@ export default function App() {
 
       <main key={view} className="pb-24 lg:pb-12">
         {view !== "landing" && !authLoading && !user ? (
-          <SignInWall onBack={() => goDirect("landing")} onSignIn={openModal} onGoogle={signInGoogle} />
+          <SignInWall onBack={() => goDirect("landing")} onSignIn={() => openModal()} onGoogle={signInGoogle} />
         ) : view !== "landing" && authLoading ? (
           <div className="flex min-h-[60vh] items-center justify-center text-sm text-white/55" role="status">
             Loading BaitLens…

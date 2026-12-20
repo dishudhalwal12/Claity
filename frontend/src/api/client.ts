@@ -14,7 +14,101 @@ import type {
 } from "../types";
 
 export const API_OVERRIDE_KEY = "baitlens_api_override";
-const DEFAULT_API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8019";
+
+export const HOSTED_UNCONFIGURED_MESSAGE =
+  "No backend is connected to this hosted site yet. Open http://localhost:5173 locally, or connect a public backend URL with Connect Backend.";
+
+export type ApiMode = "override" | "env" | "local" | "unconfigured_hosted";
+
+export interface ApiResolution {
+  readonly mode: ApiMode;
+  readonly base: string;
+}
+
+export interface ApiLocationLike {
+  readonly protocol: string;
+  readonly hostname: string;
+}
+
+/** True for loopback hosts plus RFC1918 private LAN ranges (192.168/16, 10/8, 172.16/12). */
+export function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
+  const parts = host.split(".").map((p) => Number.parseInt(p, 10));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts;
+  if (a === 192 && b === 168) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function urlHostname(raw: string): string | null {
+  try {
+    return new URL(raw).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pure resolution core (exported for tests). Priority: valid user override →
+ * build-time VITE_API_URL → auto-derived local `:8019` on loopback/private-LAN
+ * page hosts → `unconfigured_hosted` (empty base, zero network calls) on
+ * public HTTPS origins with neither override nor env.
+ *
+ * One deliberate refinement: a loopback `VITE_API_URL` (the stock local .env)
+ * does not win over LAN auto-derivation when the page itself is served from a
+ * LAN hostname — otherwise `http://192.168.x:5173` would point the phone at
+ * its own `localhost:8019`.
+ */
+export function resolveApiBase(input: {
+  readonly location: ApiLocationLike;
+  readonly envUrl: string | undefined;
+  readonly override: string | null;
+}): ApiResolution {
+  if (input.override) {
+    const check = validateApiOverride(input.override);
+    if (check.ok && check.url) return { mode: "override", base: check.url };
+  }
+  const envUrl = (input.envUrl ?? "").trim().replace(/\/+$/, "");
+  const pageHost = input.location.hostname.toLowerCase();
+  if (envUrl) {
+    const envHost = urlHostname(envUrl);
+    const envIsLoopbackForLanPage =
+      envHost !== null && isLoopbackHost(envHost) && !isLoopbackHost(pageHost) && isPrivateOrLoopbackHost(pageHost);
+    if (!envIsLoopbackForLanPage) return { mode: "env", base: envUrl };
+  }
+  if (isPrivateOrLoopbackHost(pageHost)) {
+    return { mode: "local", base: `http://${pageHost}:8019` };
+  }
+  return { mode: "unconfigured_hosted", base: "" };
+}
+
+function storedOverride(): string | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage.getItem(API_OVERRIDE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getApiMode(): ApiResolution {
+  const loc: ApiLocationLike =
+    typeof window !== "undefined"
+      ? { protocol: window.location.protocol, hostname: window.location.hostname }
+      : { protocol: "https:", hostname: "" };
+  return resolveApiBase({
+    location: loc,
+    envUrl: import.meta.env.VITE_API_URL as string | undefined,
+    override: storedOverride(),
+  });
+}
 
 export function validateApiOverride(raw: string): { ok: true; url: string } | { ok: false; error: string } {
   const trimmed = raw.trim().replace(/\/+$/, "");
@@ -29,23 +123,18 @@ export function validateApiOverride(raw: string): { ok: true; url: string } | { 
   if (parsed.protocol === "https:") {
     return { ok: true, url: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "") };
   }
-  if (parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
+  if (parsed.protocol === "http:" && isPrivateOrLoopbackHost(host)) {
     return { ok: true, url: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "") };
   }
-  return { ok: false, error: "Only https:// or http://localhost / http://127.0.0.1 URLs are allowed." };
+  return {
+    ok: false,
+    error:
+      "Only https:// URLs, or http:// on localhost / 127.0.0.1 / private LAN ranges (192.168.*, 10.*, 172.16–31.*), are allowed.",
+  };
 }
 
 export function getApiBase(): string {
-  try {
-    const stored = typeof window !== "undefined" ? window.localStorage.getItem(API_OVERRIDE_KEY) : null;
-    if (stored) {
-      const check = validateApiOverride(stored);
-      if (check.ok && check.url) return check.url;
-    }
-  } catch {
-    // localStorage unavailable (private mode / SSR)
-  }
-  return DEFAULT_API_BASE.replace(/\/+$/, "");
+  return getApiMode().base;
 }
 
 export function setApiOverride(raw: string): { ok: true; url: string } | { ok: false; error: string } {
@@ -76,6 +165,13 @@ export function setAuthTokenGetter(fn: (() => Promise<string | null>) | null): v
 }
 
 async function req<T>(path: string, init?: RequestInit, opts?: { auth?: boolean; timeoutMs?: number }): Promise<T> {
+  // Hosted-without-backend mode must never touch the network: polling
+  // http://localhost:8019 from a public HTTPS origin is exactly what caused
+  // the Chrome "loopback address space" console spam. Fail fast with copy
+  // the UI can act on instead.
+  if (getApiMode().mode === "unconfigured_hosted") {
+    throw new Error(HOSTED_UNCONFIGURED_MESSAGE);
+  }
   const ctl = new AbortController();
   const timeoutMs = opts?.timeoutMs ?? 60_000;
   const timer = window.setTimeout(() => ctl.abort(), timeoutMs);

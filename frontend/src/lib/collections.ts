@@ -72,6 +72,14 @@ export function loadWatchlist(uid = "guest"): string[] {
   }
 }
 
+export function saveLocalWatchlist(uid: string, names: readonly string[]): void {
+  try {
+    window.localStorage.setItem(`baitlens_watchlist_v1_${uid}`, JSON.stringify([...names]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function toggleWatchlistChannel(channelName: string, uid = "guest"): string[] {
   const cur = loadWatchlist(uid);
   const key = channelName.toLowerCase();

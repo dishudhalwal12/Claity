@@ -15,6 +15,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -220,6 +221,23 @@ export async function pinWatchlist(uid: string, input: WatchlistInput): Promise<
     },
     { merge: true },
   );
+}
+
+export async function unpinWatchlist(uid: string, channel: string): Promise<void> {
+  const firestore = requireDb();
+  await deleteDoc(doc(firestore, "users", uid, "watchlist", channelSlug(channel)));
+}
+
+/** Cloud watchlist channel names for a user ([] when none / db absent). */
+export async function loadWatchlist(uid: string): Promise<string[]> {
+  if (!db) return [];
+  const snap = await getDocs(collection(db, "users", uid, "watchlist"));
+  const names: string[] = [];
+  for (const d of snap.docs) {
+    const data = d.data() as { channel?: unknown };
+    if (typeof data.channel === "string" && data.channel) names.push(data.channel);
+  }
+  return names;
 }
 
 export async function loadQaThread(uid: string, videoId: string): Promise<QaMessage[]> {

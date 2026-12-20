@@ -8,7 +8,7 @@
 const DEFAULT_API_URL = "http://localhost:8019";
 // External community title/thumbnail lookups are disabled: BaitLens relies
 // on its local frame/title pipeline (server scan verdicts) only.
-const DEFAULT_WEB_URL = "http://localhost:5173";
+const DEFAULT_WEB_URL = "https://baitlens-rose.vercel.app";
 const CACHE_MAX = 2000;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const cache = new Map();    // key -> {ts, value}
@@ -38,12 +38,19 @@ async function getSettings() {
   });
   const version = Number(s.settingsVersion || 0);
   const legacyPort = !s.apiUrl || s.apiUrl === "http://localhost:8000";
-  if (version < 2 || legacyPort) {
+  // v3: the web app default moved from the Vite dev server to the hosted
+  // site so "Open Full Report" works without :5173. Only migrate users who
+  // still carry the old untouched default; a deliberate local choice made
+  // via the popup preset after v3 is preserved (version stays 3).
+  const legacyWebDefault = s.webUrl === "http://localhost:5173";
+  if (version < 2 || legacyPort || version < 3) {
     const upd = { settingsVersion: 2 };
     if (legacyPort) upd.apiUrl = DEFAULT_API_URL;
     if (version < 2) {
       for (const k of TOGGLE_KEYS) if (s[k] === false) upd[k] = true;
     }
+    if (version < 3 && legacyWebDefault) upd.webUrl = DEFAULT_WEB_URL;
+    if (version < 3) upd.settingsVersion = 3;
     try {
       await chrome.storage.local.set(upd);
       Object.assign(s, upd);

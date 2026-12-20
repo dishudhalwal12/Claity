@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bookmark, Check, ChevronDown, Copy, Download, Printer, RefreshCw, Sparkles } from "lucide-react";
 import type { AiAudit, CollectionName, ScanError, ScanResult } from "../types";
-import { api, ApiError } from "../api/client";
+import { api } from "../api/client";
 import { downloadTextFile, safeExternalUrl } from "../lib/url";
 import { COLLECTIONS, saveLocalItem } from "../lib/collections";
 import { useOptionalAuth } from "../context/AuthContext";
@@ -224,27 +224,11 @@ export function VerdictResultCard({
   const saveToCollection = async (collection: CollectionName) => {
     const uid = user?.uid ?? "guest";
     const source = r.video_id ? `https://youtu.be/${r.video_id}` : r.article?.url ?? "";
-    const persistCloud = async (): Promise<boolean> => {
-      if (!user) return false;
-      try {
-        await saveScanDoc(user.uid, scanDocFromResult(r, displayRisk));
-        await saveCollectionItem(user.uid, {
-          scanId: r.scan_id != null ? String(r.scan_id) : null,
-          videoId: r.video_id || undefined,
-          title: r.headline,
-          channel: r.author ?? "",
-          riskScore: Math.round(displayRisk),
-          verdict: r.verdict,
-          collectionName: collection,
-        });
-        return true;
-      } catch (err) {
-        setSavedNotice(
-          `Cloud save failed: ${err instanceof Error ? err.message : String(err)} — saved locally instead`,
-        );
-        return false;
-      }
-    };
+    // A5: every backend outcome falls through — 503, auth errors, network
+    // TypeErrors, and hosted-unconfigured mode all proceed to Firestore and
+    // always dual-write localStorage so the item is immediately visible.
+    let backendOk = false;
+    let cloudOk = false;
     if (user) {
       try {
         await api.savedCreate({
@@ -257,24 +241,34 @@ export function VerdictResultCard({
           verdict: r.verdict,
           payload: { tactic: r.tactic, spoiler_answer: r.spoiler_answer },
         });
-        const cloudOk = await persistCloud();
-        setSavedNotice(cloudOk ? `Saved to ${collection} · Cloud Synced` : `Saved to ${collection}`);
-        setSaveOpen(false);
-        return;
-      } catch (err) {
-        if (!(err instanceof ApiError && err.status === 503)) {
-          setSavedNotice(err instanceof Error ? err.message : "Save failed");
-          return;
-        }
+        backendOk = true;
+      } catch {
+        backendOk = false;
       }
-      if (await persistCloud()) {
-        setSavedNotice(`Saved to ${collection} · Cloud Synced`);
-        setSaveOpen(false);
-        return;
+      try {
+        await saveScanDoc(user.uid, scanDocFromResult(r, displayRisk));
+        await saveCollectionItem(user.uid, {
+          scanId: r.scan_id != null ? String(r.scan_id) : null,
+          videoId: r.video_id || undefined,
+          title: r.headline,
+          channel: r.author ?? "",
+          riskScore: Math.round(displayRisk),
+          verdict: r.verdict,
+          collectionName: collection,
+        });
+        cloudOk = true;
+      } catch {
+        cloudOk = false;
       }
     }
     saveLocalItem(uid, collection, r, source);
-    if (!savedNotice) setSavedNotice(`Saved to ${collection} (Local browser sync)`);
+    if (!user) {
+      setSavedNotice(`Saved to ${collection} (Local browser sync)`);
+    } else if (backendOk || cloudOk) {
+      setSavedNotice(`Saved to ${collection} · Saved to Cloud`);
+    } else {
+      setSavedNotice(`Saved to ${collection} · Saved locally — cloud sync unavailable`);
+    }
     setSaveOpen(false);
   };
 

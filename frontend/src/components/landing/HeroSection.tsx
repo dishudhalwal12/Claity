@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  Check,
   ChevronDown,
   Chrome,
   Columns2,
@@ -16,7 +15,7 @@ import {
 import type { View } from "../../App";
 import BrandLogo from "../BrandLogo";
 import { useOptionalAuth } from "../../context/AuthContext";
-import { downloadExtensionZip, installExtension, type InstallMethod } from "../../lib/extensionInstaller";
+import LocalLauncherPanel from "../LocalLauncherPanel";
 import BeforeAfterSlider from "./BeforeAfterSlider";
 import ExtensionInstallModal from "./ExtensionInstallModal";
 
@@ -29,52 +28,57 @@ export default function HeroSection({
 }) {
   const splitRef = useRef<HTMLDivElement>(null);
   const [splitOpen, setSplitOpen] = useState<boolean>(false);
-  const [copied, setCopied] = useState<boolean>(false);
   const [installOpen, setInstallOpen] = useState<boolean>(false);
-  const [installMethod, setInstallMethod] = useState<InstallMethod>("zip");
+  const [launcherOpen, setLauncherOpen] = useState<boolean>(false);
 
   const authCtx = useOptionalAuth();
 
-  const doInstall = async () => {
+  // A8 SOP: sign-in success only OPENS the install modal in its Ready state.
+  // The folder picker runs exclusively from the modal's own button click
+  // (a fresh user gesture) — never from this effect or an auth callback.
+  const openInstallReady = () => {
     try {
       window.sessionStorage.removeItem("baitlens_pending_install");
     } catch {
       // storage unavailable
     }
-    try {
-      const method = await installExtension();
-      setInstallMethod(method);
-    } catch {
-      // Picker cancelled/unavailable: fall back to the prebuilt zip download.
-      downloadExtensionZip();
-      setInstallMethod("zip");
-    }
     setInstallOpen(true);
   };
 
   const handleChromeExtension = () => {
+    if (authCtx?.user) {
+      setInstallOpen(true);
+      return;
+    }
     if (requireAuth) {
       try {
         window.sessionStorage.setItem("baitlens_pending_install", "1");
       } catch {
         // storage unavailable: in-memory queue covers email flows.
       }
-      requireAuth(() => { void doInstall(); });
-    } else void doInstall();
+      authCtx?.openModal("Sign in to download the BaitLens Chrome Extension");
+      requireAuth(openInstallReady);
+    } else {
+      setInstallOpen(true);
+    }
   };
 
-  // Resume a pending install after a full-page redirect sign-in.
+  // Resume a pending install/launcher after sign-in by opening the Ready
+  // panels only — no picker, no clipboard (A7/A8).
   useEffect(() => {
     if (!authCtx?.user) return;
     try {
       if (window.sessionStorage.getItem("baitlens_pending_install")) {
-        window.sessionStorage.removeItem("baitlens_pending_install");
-        void doInstall();
+        openInstallReady();
+      }
+      if (window.sessionStorage.getItem("baitlens_pending_launcher")) {
+        window.sessionStorage.removeItem("baitlens_pending_launcher");
+        setLauncherOpen(true);
       }
     } catch {
       // storage unavailable
     }
-    // doInstall is re-created per render; resume should fire once per sign-in.
+    // Resume should fire once per sign-in.
   }, [authCtx?.user]);
 
   useEffect(() => {
@@ -93,15 +97,26 @@ export default function HeroSection({
     };
   }, [splitOpen]);
 
-  const copyScript = async () => {
-    try {
-      await navigator.clipboard.writeText("./setup_and_run.sh");
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard may be unavailable in insecure contexts.
-    }
+  // A7 SOP: never write to the clipboard from an auth resume. Signed-out
+  // users sign in first, then the Local Launcher panel opens and copying
+  // happens on an explicit click inside it.
+  const handleCopyScript = () => {
     setSplitOpen(false);
+    if (authCtx?.user) {
+      setLauncherOpen(true);
+      return;
+    }
+    if (requireAuth) {
+      try {
+        window.sessionStorage.setItem("baitlens_pending_launcher", "1");
+      } catch {
+        // storage unavailable: in-memory queue covers email flows.
+      }
+      authCtx?.openModal("Sign in to get the local launcher command");
+      requireAuth(() => setLauncherOpen(true));
+    } else {
+      setLauncherOpen(true);
+    }
   };
 
   const splitItems: readonly {
@@ -246,23 +261,15 @@ export default function HeroSection({
                 type="button"
                 className="bl-split-menu-item"
                 role="menuitem"
-                onClick={() => {
-                  setSplitOpen(false);
-                  if (requireAuth) requireAuth(() => { void copyScript(); });
-                  else void copyScript();
-                }}
+                onClick={handleCopyScript}
               >
-                {copied ? (
-                  <Check size={16} aria-hidden="true" className="text-[#61c985]" />
-                ) : (
-                  <Terminal size={16} aria-hidden="true" className="text-white/55" />
-                )}
-                {copied ? "Copied ✓" : "Copy ./setup_and_run.sh"}
+                <Terminal size={16} aria-hidden="true" className="text-white/55" />
+                Copy ./setup_and_run.sh
               </button>
             </div>
           </div>
 
-          <button type="button" onClick={() => void handleChromeExtension()} className="bl-btn bl-btn-glass bl-btn-lg">
+          <button type="button" onClick={handleChromeExtension} className="bl-btn bl-btn-glass bl-btn-lg">
             Chrome Extension
           </button>
         </div>
@@ -274,7 +281,8 @@ export default function HeroSection({
       >
         <BeforeAfterSlider />
       </div>
-      <ExtensionInstallModal open={installOpen} method={installMethod} onClose={() => setInstallOpen(false)} />
+      <ExtensionInstallModal open={installOpen} onClose={() => setInstallOpen(false)} />
+      <LocalLauncherPanel open={launcherOpen} onClose={() => setLauncherOpen(false)} />
     </section>
   );
 }

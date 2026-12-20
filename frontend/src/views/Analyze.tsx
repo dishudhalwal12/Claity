@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown, GitCompareArrows, Send, Settings2, Type, UploadCloud, Youtube } from "lucide-react";
-import { api, type LlmConfigInput } from "../api/client";
+import { api, getApiMode, HOSTED_UNCONFIGURED_MESSAGE, type LlmConfigInput } from "../api/client";
+import { OPEN_BACKEND_PILL_EVENT } from "../components/BackendStatusPill";
 import { safeExternalUrl } from "../lib/url";
 import { extractYouTubeUrl } from "../share";
 import {
@@ -64,6 +65,7 @@ function AskThisVideo({
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [historyWarning, setHistoryWarning] = useState<string | null>(null);
   const [lastMeta, setLastMeta] = useState<{ confidence?: number; errors?: AskResult["errors"]; llmError?: string | null }>({});
 
   useEffect(() => {
@@ -75,7 +77,15 @@ function AskThisVideo({
           setTurns(stored.map((m) => ({ role: m.role, text: m.text, citations: m.citations, source: m.source, model: m.model })));
         }
       })
-      .catch(() => undefined);
+      .catch((e: unknown) => {
+        // A10: never swallow QA history load failures silently — surface a
+        // subtle non-blocking warning; asking still works for this session.
+        if (!cancelled) {
+          setHistoryWarning(
+            `Could not load saved Ask Video history: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -141,6 +151,11 @@ function AskThisVideo({
   return (
     <section className="surface-subtle p-5" aria-label="Ask Video">
       <h4 className="mb-2 text-sm font-semibold">Ask Video</h4>
+      {historyWarning && (
+        <p className="mb-3 rounded-xl border border-[#FF6B84]/40 bg-[#FF6B84]/10 px-3 py-2 text-[12px] text-[#FF8FA3]" role="alert">
+          {historyWarning}
+        </p>
+      )}
       <div className="mb-3 flex flex-wrap gap-2">
         {QUICK_PROMPTS.map((p) => (
           <button key={p} type="button" className="chip hover:bg-white/10" disabled={loading} onClick={() => void ask(p)}>
@@ -1110,7 +1125,20 @@ export default function Analyze({
       {tab !== "compare" && (
         <>
           <div className="mt-4">
-            <ErrorBox error={activeError} />
+            {activeError && getApiMode().mode === "unconfigured_hosted" ? (
+              <section className="surface-subtle p-5" aria-label="Backend not connected">
+                <p className="text-sm leading-relaxed text-white/75">{HOSTED_UNCONFIGURED_MESSAGE}</p>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event(OPEN_BACKEND_PILL_EVENT))}
+                  className="btn-primary mt-3 py-1.5 text-xs"
+                >
+                  Connect Backend
+                </button>
+              </section>
+            ) : (
+              <ErrorBox error={activeError} />
+            )}
           </div>
           <div className="mt-5">
             {pending ? (
@@ -1139,7 +1167,7 @@ export default function Analyze({
                 )}
                 {isYoutube && <PackagingComparisonCard r={r} />}
                 {syncNotice && (
-                  <p className="text-xs text-[#6EE7B7]" role="status">{syncNotice}</p>
+                  <p className="text-xs text-[#FF6B84]" role="status">{syncNotice}</p>
                 )}
                 <div className="inline-flex flex-wrap gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1" role="tablist" aria-label="Evidence sections">
                  {(["verdict", "claim", "xai", "visual", ...(isYoutube && r.video_id ? ["ask"] : [])] as readonly ("verdict" | "claim" | "xai" | "visual" | "ask")[]).map((t) => (

@@ -1,5 +1,11 @@
 import { initializeApp, type FirebaseApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+  type Auth,
+} from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
 
 const firebaseConfig = {
@@ -28,6 +34,15 @@ if (isFirebaseConfigured) {
   authInstance = getAuth(appInstance);
   dbInstance = getFirestore(appInstance);
   googleProviderInstance = new GoogleAuthProvider();
+  // Explicit local persistence so a signed-in session survives reloads and
+  // popup/redirect returns. Private browsing may reject this — log cleanly
+  // and continue with the SDK default instead of throwing.
+  void setPersistence(authInstance, browserLocalPersistence).catch((err: unknown) => {
+    console.warn(
+      "[BaitLens] browserLocalPersistence unavailable, using SDK default:",
+      err instanceof Error ? err.message : String(err),
+    );
+  });
 }
 
 export const firebaseApp = appInstance;

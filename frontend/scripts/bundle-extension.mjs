@@ -20,6 +20,7 @@ const zipPath = join(frontendRoot, "public", "baitlens-extension.zip");
 const RUNTIME_FILES = [
   "manifest.json",
   "background.js",
+  "content.js",
   "anti_clickbait.js",
   "page_bridge.js",
   "player_sticker.js",

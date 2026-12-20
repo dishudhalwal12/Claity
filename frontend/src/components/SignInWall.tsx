@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import BrandLogo from "./BrandLogo";
+import AuthErrorBanner from "./AuthErrorBanner";
 
 /**
  * Full-page wall shown when a signed-out visitor hits a gated workspace
@@ -23,12 +24,10 @@ export default function SignInWall({
     try {
       await onGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Google sign-in failed.";
-      setError(
-        msg.includes("popup-blocked") || msg.includes("cancelled-popup-request")
-          ? "Popup was blocked or closed. Allow popups for this site, or use email sign-in below."
-          : msg,
-      );
+      // signInGoogle records the failure in authError (banner below);
+      // popup-closed returns without throwing. Keep a short inline copy
+      // only for errors that escaped the banner path.
+      setError(err instanceof Error ? err.message : "Google sign-in failed.");
     }
   };
 
@@ -42,7 +41,10 @@ export default function SignInWall({
         Analyzer, history, channels, benchmarks, and reports live behind your account. Your keys
         and collections stay private. The scanning itself runs local-first.
       </p>
-      <div className="mt-7 flex w-full flex-col gap-3">
+      <div className="mt-6 w-full">
+        <AuthErrorBanner />
+      </div>
+      <div className="mt-4 flex w-full flex-col gap-3">
         <button
           type="button"
           onClick={() => void handleGoogle()}
