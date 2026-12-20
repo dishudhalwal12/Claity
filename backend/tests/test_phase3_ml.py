@@ -130,10 +130,16 @@ def test_qa_threshold_fallback(monkeypatch):
     from app.ml import qa_spoiler
     body = ("The mayor resigned on Tuesday after an audit found irregularities in the road contract budget. "
             "She submitted her resignation at noon to the governor. The deputy mayor will act until a by-election.")
-    # low confidence -> extract_answer returns None -> TF-IDF spoiler retained
+    # low confidence -> extract_answer returns None -> TF-IDF spoiler retained.
+    # Without torch (lite CI deps) the full-profile QA load itself fails loud
+    # and align_and_spoil marks qa_spoiler with source "error" instead.
+    import importlib.util
     monkeypatch.setattr(qa_spoiler, "extract_answer", lambda q, c: None)
     al = align_and_spoil("Why did the mayor resign?", body)
-    assert al["qa_spoiler"] is None and len(al["spoiler_answer"]) > 10
+    if importlib.util.find_spec("torch") is None:
+        assert al["qa_spoiler"] is not None and al["qa_spoiler"].get("source") == "error"
+    else:
+        assert al["qa_spoiler"] is None and len(al["spoiler_answer"]) > 10
     # Semantic aligner must not download in this unit test: force unavailable.
     from app.ml import semantic_aligner as sa
     sa._state.update(tried=True, ok=False, model=None)

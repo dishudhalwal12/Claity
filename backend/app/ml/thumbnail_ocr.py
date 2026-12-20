@@ -75,10 +75,9 @@ def extract_thumbnail_text(image_bytes: bytes, transcript_text: str = "") -> dic
         try:
             from .predictor import predict_one
             bait = float(predict_one(joined)["risk_score"])  # canonical 0-100
-        except RuntimeError as e:
-            record_error("thumbnail_ocr", f"OCR text bait scoring failed: {e}")
-            raise
         except Exception as e:
+            # Bait scoring is an optional blend on top of the OCR text itself:
+            # record loudly, degrade to no bait score (never raise out of OCR).
             record_error("thumbnail_ocr", f"OCR text bait scoring failed: {type(e).__name__}: {e}")
             bait = None
         alignment = None

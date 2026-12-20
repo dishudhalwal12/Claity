@@ -223,7 +223,7 @@ export default function AuthModal() {
                       setEmailInvalid(false);
                     }}
                     placeholder="you@example.com"
-                    className={`input pl-9 ${emailInvalid ? "border-[#EF4444]/60" : ""}`}
+                    className={`input !pl-11 ${emailInvalid ? "border-[#EF4444]/60" : ""}`}
                   />
                 </div>
               </label>
@@ -242,7 +242,7 @@ export default function AuthModal() {
                       setPwInvalid(false);
                     }}
                     placeholder="At least 6 characters"
-                    className={`input pl-9 pr-10 ${pwInvalid ? "border-[#EF4444]/60" : ""}`}
+                    className={`input !pl-11 !pr-11 ${pwInvalid ? "border-[#EF4444]/60" : ""}`}
                   />
                   <button
                     type="button"

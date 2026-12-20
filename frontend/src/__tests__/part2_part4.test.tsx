@@ -57,6 +57,14 @@ vi.mock("firebase/auth", () => ({
   sendPasswordResetEmail: vi.fn(async () => undefined),
 }));
 
+vi.mock("../lib/firebase", () => ({
+  auth: {},
+  db: {},
+  googleProvider: {},
+  isFirebaseConfigured: true,
+  firebaseApp: {},
+}));
+
 vi.mock("firebase/firestore", () => ({
   getFirestore: () => ({}),
   doc: (..._args: unknown[]) => ({}),
