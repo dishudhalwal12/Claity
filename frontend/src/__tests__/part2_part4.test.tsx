@@ -53,6 +53,8 @@ vi.mock("firebase/auth", () => ({
   createUserWithEmailAndPassword: vi.fn(async () => ({ user: authState.user })),
   signInWithEmailAndPassword: vi.fn(async () => ({ user: authState.user })),
   signInWithPopup: vi.fn(async () => ({ user: authState.user })),
+  signInWithRedirect: vi.fn(async () => undefined),
+  getRedirectResult: vi.fn(async () => null),
   signOut: vi.fn(async () => undefined),
   sendPasswordResetEmail: vi.fn(async () => undefined),
 }));

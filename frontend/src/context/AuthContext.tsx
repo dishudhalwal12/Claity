@@ -3,8 +3,10 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendPasswordResetEmail,
+  getRedirectResult,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
@@ -44,6 +46,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       setAuthTokenGetter(null);
       return;
+    }
+    // Complete a redirect-based Google sign-in when returning from Google.
+    if (typeof getRedirectResult === "function") {
+      void getRedirectResult(auth)
+        .then((result) => {
+          if (result?.user) setUser(result.user);
+        })
+        .catch(() => undefined);
     }
     const unsub = onAuthStateChanged(auth, (next) => {
       setUser(next);
@@ -85,7 +95,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInGoogle = useCallback(async () => {
     if (!auth || !googleProvider) throw new Error("Firebase Auth is not configured in this build.");
-    await signInWithPopup(auth, googleProvider);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code ?? "";
+      const message = err instanceof Error ? err.message : "";
+      if (code === "auth/popup-blocked" || message.includes("popup-blocked")) {
+        // Firefox (and strict popup blockers) kill Firebase's async popup.
+        // A full-page redirect has no popup to block; on return, the
+        // getRedirectResult call in the auth effect signs the user in.
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw err;
+    }
     setModalOpen(false);
   }, []);
 
