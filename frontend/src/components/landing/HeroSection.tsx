@@ -88,10 +88,14 @@ export default function HeroSection({
 
   return (
     <section className="bl-hero" aria-labelledby="hero-heading">
-      <div className="bl-hero-bg" aria-hidden="true">
-        <img src="/hero/bg.webp" alt="" className="bl-hero-bg-img" />
-        <div className="bl-hero-bg-vignette" />
-      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 h-full w-full items-center px-5 py-24 [background:radial-gradient(125%_125%_at_50%_10%,#000_40%,#d91644_100%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-32 bg-gradient-to-b from-transparent to-black"
+      />
       <div className="bl-hero-grid" aria-hidden="true" />
 
       <div className="relative z-[2] mx-auto flex w-[min(100%,1280px)] flex-col items-center px-[clamp(20px,4vw,48px)] text-center">
