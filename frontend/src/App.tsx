@@ -231,7 +231,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      <AuthErrorBanner />
+      {/* Landing nav is fixed (76px bar at top): offset the banner below it
+          so auth errors never render underneath the nav. Workspace header
+          is sticky in-flow, so no offset is needed there. */}
+      <div className={view === "landing" ? "pt-[84px]" : ""}>
+        <AuthErrorBanner />
+      </div>
       {view === "landing" ? (
         <LandingNav
           go={go}

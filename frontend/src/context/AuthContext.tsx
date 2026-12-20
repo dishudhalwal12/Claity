@@ -123,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setAuthError({
               code: "auth/redirect-incomplete",
               message:
-                "Google sign-in could not complete in this browser session (third-party cookies/storage blocked). Try again or sign in with Email & Password.",
+                "Google sign-in could not complete in this browser session: the sign-in popup was blocked or third-party storage is partitioned. Allow popups for this site (check your popup/ad blocker), then Retry Sign In — or use Email & Password below.",
             });
           }
           if (sawPendingRedirect) {
@@ -141,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             sawPendingRedirect
               ? {
                   code: parsed.code,
-                  message: `${parsed.message} Google sign-in could not complete in this browser session (third-party cookies/storage blocked). Try again or sign in with Email & Password.`,
+                  message: `${parsed.message} Google sign-in could not complete in this browser session: the sign-in popup was blocked or third-party storage is partitioned. Allow popups for this site (check your popup/ad blocker), then Retry Sign In — or use Email & Password below.`,
                 }
               : parsed,
           );

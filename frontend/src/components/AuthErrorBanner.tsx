@@ -13,7 +13,7 @@ export default function AuthErrorBanner() {
     <div
       data-testid="auth-error-banner"
       role="alert"
-      className="mx-auto flex w-full max-w-[1280px] items-start gap-3 border-b border-[#FF2A54]/40 bg-[#FF2A54]/10 px-4 py-3 text-sm text-[#FCA5A5] sm:px-5"
+      className="relative z-[60] mx-auto flex w-full max-w-[1280px] items-start gap-3 border-b border-[#FF2A54]/40 bg-[rgba(46,8,16,0.96)] px-4 py-3 text-sm text-[#FCA5A5] sm:px-5"
     >
       <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1 leading-relaxed">
